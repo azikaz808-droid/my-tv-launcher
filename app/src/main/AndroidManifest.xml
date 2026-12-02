@@ -8,6 +8,23 @@
         android:name="android.hardware.touchscreen"
         android:required="false" />
 
+    <!--
+        Android 11 (targetSdk 30) скрывает от приложения чужие пакеты, пока они не объявлены
+        в <queries>. Без этого блока getLaunchIntentForPackage() возвращает null,
+        и все плитки лаунчера выглядят как «не установлено».
+    -->
+    <queries>
+        <package android:name="org.smarttube.stable" />
+        <package android:name="org.smarttube.beta" />
+        <package android:name="com.ottplay.ottplay" />
+        <package android:name="com.ottplay.ottplay.premium" />
+        <package android:name="com.seena.tv" />
+        <package android:name="com.alpac.tv" />
+        <package android:name="top.rootu.dddplayer" />
+        <package android:name="com.alphainventor.filemanager" />
+        <package android:name="com.varmatch.sports" />
+    </queries>
+
     <application
         android:allowBackup="true"
         android:icon="@drawable/ic_launcher"
