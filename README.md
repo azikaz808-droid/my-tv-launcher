@@ -80,6 +80,9 @@ app/src/main/java/ru/azik/mytvlauncher/
 ## Ограничения
 
 - `minSdk 23`, `targetSdk 30` — под Android 11 приставки.
+- **Package visibility (Android 11)**: пакеты плиток обязаны быть объявлены в `<queries>`
+  манифеста, иначе `getLaunchIntentForPackage()` вернёт `null` и плитка будет серой.
+  Добавляя новый тайл, не забудьте про `<queries>`.
 - Подписи нет: debug-APK ставится вручную, для автообновления понадобится постоянный keystore.
 - Плитки Seena/Alpac заранее заведены как заглушки; когда появятся реальные APK —
   достаточно поправить пакеты в `AppRepository.TARGETS`.
