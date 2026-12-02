@@ -18,7 +18,9 @@
         <package android:name="org.smarttube.beta" />
         <package android:name="com.ottplay.ottplay" />
         <package android:name="com.ottplay.ottplay.premium" />
+        <package android:name="com.seena.app" />
         <package android:name="com.seena.tv" />
+        <package android:name="cc.alcopa.tv" />
         <package android:name="com.alpac.tv" />
         <package android:name="top.rootu.dddplayer" />
         <package android:name="com.alphainventor.filemanager" />

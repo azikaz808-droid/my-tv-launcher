@@ -72,8 +72,8 @@ class AppRepository(private val context: Context) {
         val TARGETS: List<AppTarget> = listOf(
             AppTarget("SmartTube", "org.smarttube.stable", listOf("org.smarttube.beta")),
             AppTarget("Televizo", "com.ottplay.ottplay", listOf("com.ottplay.ottplay.premium")),
-            AppTarget("Seena", "com.seena.tv"),
-            AppTarget("Alpac", "com.alpac.tv"),
+            AppTarget("Seena", "com.seena.app", listOf("com.seena.tv")),
+            AppTarget("Alpac", "cc.alcopa.tv", listOf("com.alpac.tv")),
             AppTarget("DDD Player", "top.rootu.dddplayer"),
             AppTarget("File Manager+", "com.alphainventor.filemanager"),
             AppTarget("VAR.TV", VAR_TV)

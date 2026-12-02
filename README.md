@@ -13,8 +13,8 @@
   |---|---|
   | SmartTube | `org.smarttube.stable` |
   | Televizo | `com.ottplay.ottplay` |
-  | Seena | `com.seena.tv` (заглушка) |
-  | Alpac | `com.alpac.tv` (заглушка) |
+  | Seena | `com.seena.app` (APK v1.9.10 в `apks/`) |
+  | Alpac | `cc.alcopa.tv` (APK пока нет) |
   | DDD Player | `top.rootu.dddplayer` |
   | File Manager+ | `com.alphainventor.filemanager` |
   | VAR.TV | `com.varmatch.sports` |
