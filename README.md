@@ -4,7 +4,7 @@
 с приложениями, погода и голосовой поиск. Написан на Kotlin + Jetpack Compose,
 собирается в GitHub Actions (Android Studio на компьютере не требуется).
 
-Версия 1.2.
+Версия 1.3.
 
 ## Экран
 
@@ -24,13 +24,18 @@
   Если приложения на устройстве нет — плитка остаётся на месте, но серая и неактивная
   (нажатие показывает «не установлен»).
 - **Фокус** — плитка увеличивается до 1.10, вокруг появляется голубая рамка и свечение.
-- **Погода** — правый верхний угол, Смоленск, [Open-Meteo](https://open-meteo.com)
+- **Погода** — левый верхний угол, Смоленск, [Open-Meteo](https://open-meteo.com)
   (бесплатно, без ключа). Нажатие на плитку — обновить. Кэш живёт 10 минут и переживает
   отсутствие сети.
-- **Индикатор сети** — рядом с погодой: Wi-Fi или LAN (Ethernet), зелёный — интернет есть.
-- **Голос** — кнопка «Голос» запускает системный голосовой поиск Android TV
-  (`ACTION_ASSIST`, его обслуживает Google TV, при отсутствии — `ACTION_VOICE_COMMAND`).
-- **Настройки** — кнопка «⚙ Настройки» рядом, открывает системные настройки.
+- **Индикатор сети** — рядом с настройками: Wi-Fi или LAN (Ethernet), зелёный — интернет есть.
+- **Голос** — левее погоды: открывает оверлей, слушает микрофон (`SpeechRecognizer`,
+  `ru-RU`) и отправляет распознанный текст в системный поиск, а если его нет — в SmartTube
+  по ссылке `youtube.com/results?search_query=…`. Микрофон потребует разрешение при первом
+  запуске.
+- **Настройки** — правый верхний угол: диалог со скоростью курсора TouchBridge
+  (×1 / ×1.5 / ×2 / ×3) и кнопкой перехода в системные настройки Android.
+  Раскладка верхнего ряда: слева «Голос» + погода, справа сеть + «Настройки»,
+  отступы по 48 dp с обеих сторон.
 
 ## Обои
 
@@ -78,6 +83,30 @@ adb shell settings put secure accessibility_enabled 1
 Вернувшись на рабочий стол, лаунчер выключает курсор сам — иначе служба перехватывала бы
 D-pad в самом лаунчере.
 
+Если курсор «не попадает» по мелким кнопкам (крестик рекламы), увеличьте шаг в
+**Настройки → Скорость курсора TouchBridge**: ×1 — 26 dp, ×3 — 78 dp. Курсор слушается
+только D-pad, поэтому для рекламы удобнее держать Back (он не перехватывается и закрывает
+баннер) — подсказка об этом есть в диалоге настроек.
+
+## Домашний экран по умолчанию
+
+Android 11 сам сбрасывает выбор лаунчера после перезагрузки, если кнопку Home нажимали
+раньше стокового. Закрепить принудительно:
+
+```bash
+adb shell cmd package set-home-activity ru.azik.mytvlauncher/.MainActivity
+adb shell dumpsys package | grep -A2 "Preferred Activities"
+```
+
+Если Home всё равно уводит в Tanix — отключить стоковый лаунчер (обратно: `pm enable`):
+
+```bash
+adb shell pm disable-user --user 0 com.oranth.tvlauncher
+# вернуть как было:
+adb shell pm enable com.oranth.tvlauncher
+adb shell cmd package set-home-activity com.oranth.tvlauncher/.MainActivity
+```
+
 ## Сборка
 
 ### В GitHub Actions (основной путь)
@@ -120,10 +149,13 @@ app/src/main/java/ru/azik/mytvlauncher/
 ├── data/WallpaperProvider.kt    # случайные обои из files/wallpapers/
 ├── data/WeatherProvider.kt      # Open-Meteo + кэш в SharedPreferences
 ├── data/NetworkStatus.kt        # Wi-Fi / LAN / мобильная сеть
-├── data/SystemActions.kt        # «Все приложения» и голосовой поиск
+├── data/SystemActions.kt        # «Все приложения» и переходы в настройки
+├── voice/VoiceSearchController.kt # SpeechRecognizer: частичные/финальные результаты
+├── voice/SearchDispatcher.kt    # ACTION_SEARCH → SmartTube → браузер
 ├── touch/TouchBridgeService.kt  # служба доступности: курсор + dispatchGesture
-├── touch/TouchBridgeSettings.kt # состояние курсора и проверка службы
-├── ui/HomeScreen.kt             # часы, погода, сетка, фон, фокус, диалог VAR.TV
+├── touch/TouchBridgeSettings.kt # состояние курсора, скорость, проверка службы
+├── ui/HomeScreen.kt             # часы, погода, сетка, фон, фокус, диалоги
+├── ui/VoiceOverlay.kt           # оверлей голосового поиска
 └── ui/theme/Theme.kt            # тёмная палитра Material3
 app/src/main/res/xml/touch_bridge_service.xml  # конфиг службы доступности
 app/keystore.jks                 # постоянный ключ подписи (PKCS12, mytv/mytv123)
@@ -139,5 +171,8 @@ app/keystore.jks                 # постоянный ключ подписи 
   системный экран «Приложения» через `Settings.ACTION_APPLICATION_SETTINGS`.
 - TouchBridge перехватывает D-pad только когда курсор включён; при выходе на рабочий стол
   лаунчер его выключает.
+- Голосовой поиск работает на `SpeechRecognizer` устройства. Если на приставке нет сервиса
+  распознавания, лаунчер покажет об этом сообщение; текст уходит в `ACTION_SEARCH`,
+  иначе в SmartTube, иначе в браузер.
 - Погода и голосовой поиск требуют интернета; при сбитых часах приставки HTTPS может
-  не проходить — погода останется из кэша.
+  не проходить — погода останется из кэша (часы можно поправить: `adb shell date`).

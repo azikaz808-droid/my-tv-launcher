@@ -1,9 +1,13 @@
 package ru.azik.mytvlauncher.ui
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -18,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -58,6 +63,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
@@ -72,6 +78,8 @@ import ru.azik.mytvlauncher.data.WallpaperProvider
 import ru.azik.mytvlauncher.data.WeatherInfo
 import ru.azik.mytvlauncher.data.WeatherProvider
 import ru.azik.mytvlauncher.touch.TouchBridgeSettings
+import ru.azik.mytvlauncher.voice.SearchDispatcher
+import ru.azik.mytvlauncher.voice.VoiceSearchController
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -98,6 +106,12 @@ fun HomeScreen() {
     var network by remember { mutableStateOf(NetworkStatus.read(context)) }
     var now by remember { mutableStateOf(Date()) }
     var varDialog by remember { mutableStateOf(false) }
+    var showVoice by remember { mutableStateOf(false) }
+    var voiceListening by remember { mutableStateOf(false) }
+    var voicePartial by remember { mutableStateOf<String?>(null) }
+    var voiceError by remember { mutableStateOf<String?>(null) }
+    var showSettings by remember { mutableStateOf(false) }
+    var cursorSpeed by remember { mutableStateOf(TouchBridgeSettings.cursorSpeed(context)) }
 
     // Каждый возврат на рабочий стол: новая случайная картинка, свежий список приложений и сети.
     DisposableEffect(lifecycleOwner) {
@@ -142,6 +156,9 @@ fun HomeScreen() {
 
     val tiles = remember(apps) { apps.map { HomeTile.App(it) } + HomeTile.AllApps }
 
+    val voiceController = remember { VoiceSearchController(context) }
+    DisposableEffect(Unit) { onDispose { voiceController.stop() } }
+
     val refreshWeather: () -> Unit = {
         scope.launch { weather = WeatherProvider.fetch(context) ?: weather }
     }
@@ -152,9 +169,56 @@ fun HomeScreen() {
         }
     }
 
+    val startVoiceListening: () -> Unit = {
+        if (!voiceController.isAvailable()) {
+            Toast.makeText(
+                context,
+                "На устройстве нет локального распознавания речи",
+                Toast.LENGTH_LONG
+            ).show()
+        } else {
+            showVoice = true
+            voiceListening = true
+            voicePartial = null
+            voiceError = null
+            voiceController.start(
+                onPartial = { voicePartial = it },
+                onResult = { text ->
+                    voiceListening = false
+                    val problem = SearchDispatcher.dispatch(context, text)
+                    if (problem == null) {
+                        showVoice = false
+                    } else {
+                        voiceError = problem
+                    }
+                },
+                onFailed = { message ->
+                    voiceListening = false
+                    voiceError = message
+                }
+            )
+        }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startVoiceListening()
+        } else {
+            Toast.makeText(context, "Нет разрешения на микрофон", Toast.LENGTH_LONG).show()
+        }
+    }
+
     val openVoice: () -> Unit = {
-        if (!SystemActions.openVoiceSearch(context)) {
-            Toast.makeText(context, "Голосовой поиск недоступен", Toast.LENGTH_SHORT).show()
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            startVoiceListening()
+        } else {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
@@ -186,9 +250,10 @@ fun HomeScreen() {
             network = network,
             onRefreshWeather = refreshWeather,
             onVoiceSearch = openVoice,
+            onSettings = { showSettings = true },
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(28.dp)
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
         )
 
         Column(
@@ -214,6 +279,38 @@ fun HomeScreen() {
                 onWithoutCursor = {
                     varDialog = false
                     launchVar(context, cursor = false)
+                }
+            )
+        }
+
+        if (showSettings) {
+            SettingsDialog(
+                speed = cursorSpeed,
+                onSpeedSelected = { value ->
+                    cursorSpeed = value
+                    TouchBridgeSettings.setCursorSpeed(context, value)
+                },
+                onSystemSettings = {
+                    showSettings = false
+                    runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_SETTINGS)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                },
+                onDismiss = { showSettings = false }
+            )
+        }
+
+        if (showVoice) {
+            VoiceOverlay(
+                listening = voiceListening,
+                partial = voicePartial,
+                error = voiceError,
+                onCancel = {
+                    voiceController.stop()
+                    showVoice = false
                 }
             )
         }
@@ -318,46 +415,105 @@ private fun TopBar(
     network: NetworkState,
     onRefreshWeather: () -> Unit,
     onVoiceSearch: () -> Unit,
+    onSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-
     Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = modifier.padding(horizontal = 48.dp, vertical = 28.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        FocusableChip(onClick = onVoiceSearch) {
-            MicGlyph()
-            Spacer(Modifier.width(10.dp))
-            Text(text = "Голос", fontSize = 15.sp, color = Color(0xFFB9C8E6))
-        }
-        FocusableChip(onClick = onRefreshWeather) {
-            Text(text = weather?.symbol ?: "🌡", fontSize = 20.sp)
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = if (weather != null) "${weather.temperature}°" else "--°",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(text = WeatherProvider.CITY, fontSize = 12.sp, color = Color(0xFF8FA3C8))
-        }
-        NetworkChip(network)
-        FocusableChip(onClick = {
-            runCatching {
-                context.startActivity(
-                    Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
+        // Левый угол: голос и погода.
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FocusableChip(onClick = onVoiceSearch) {
+                MicGlyph()
+                Spacer(Modifier.width(10.dp))
+                Text(text = "Голос", fontSize = 15.sp, color = Color(0xFFB9C8E6))
             }
-        }) {
-            Text(text = "⚙", fontSize = 18.sp, color = Color.White)
-            Spacer(Modifier.width(8.dp))
-            Text(text = "Настройки", fontSize = 15.sp, color = Color(0xFFB9C8E6))
+            FocusableChip(onClick = onRefreshWeather) {
+                Text(text = weather?.symbol ?: "🌡", fontSize = 20.sp)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = if (weather != null) "${weather.temperature}°" else "--°",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(text = WeatherProvider.CITY, fontSize = 12.sp, color = Color(0xFF8FA3C8))
+            }
+        }
+
+        // Правый угол: сеть и настройки.
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            NetworkChip(network)
+            FocusableChip(onClick = onSettings) {
+                Text(text = "⚙", fontSize = 18.sp, color = Color.White)
+                Spacer(Modifier.width(8.dp))
+                Text(text = "Настройки", fontSize = 15.sp, color = Color(0xFFB9C8E6))
+            }
         }
     }
 }
+
+/** Настройки лаунчера: скорость курсора TouchBridge + переход в настройки Android. */
+@Composable
+private fun SettingsDialog(
+    speed: Float,
+    onSpeedSelected: (Float) -> Unit,
+    onSystemSettings: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Настройки лаунчера") },
+        text = {
+            Column {
+                Text(
+                    text = "Скорость курсора TouchBridge",
+                    fontSize = 16.sp,
+                    color = Color(0xFFDCE8FF)
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TouchBridgeSettings.SPEED_OPTIONS.forEach { option ->
+                        val selected = kotlin.math.abs(option - speed) < 0.01f
+                        TextButton(onClick = { onSpeedSelected(option) }) {
+                            Text(
+                                text = "×" + formatSpeed(option),
+                                fontSize = 16.sp,
+                                color = if (selected) Color(0xFF7FB2FF) else Color(0xFFB9C8E6),
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "Путь: лаунчер → VAR.TV → «С курсором». " +
+                        "D-pad двигает курсор, OK — тап, Back закрывает рекламу и возвращает назад.",
+                    fontSize = 12.sp,
+                    color = Color(0xFF8FA3C8)
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onSystemSettings) { Text("Настройки Android") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Закрыть") }
+        }
+    )
+}
+
+private fun formatSpeed(value: Float): String =
+    if (value % 1f == 0f) value.toInt().toString() else value.toString()
 
 @Composable
 private fun FocusableChip(

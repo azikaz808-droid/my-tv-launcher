@@ -4,6 +4,8 @@
     <!-- Погода (Open-Meteo) и индикатор сети. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Голосовой поиск: запись с микрофона через SpeechRecognizer. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <uses-feature
         android:name="android.software.leanback"
@@ -28,6 +30,20 @@
         <package android:name="com.alpac.tv" />
         <package android:name="com.alphainventor.filemanager" />
         <package android:name="com.varmatch.sports" />
+        <package android:name="com.google.android.katniss" />
+
+        <!-- Голос: проверка, есть ли локальное распознавание речи. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <!-- Куда отправить распознанный текст: системный поиск и YouTube (SmartTube). -->
+        <intent>
+            <action android:name="android.intent.action.SEARCH" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" android:host="www.youtube.com" />
+        </intent>
     </queries>
 
     <application

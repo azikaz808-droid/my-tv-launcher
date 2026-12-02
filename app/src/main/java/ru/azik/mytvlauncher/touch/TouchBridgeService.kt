@@ -33,7 +33,13 @@ class TouchBridgeService : AccessibilityService() {
     private var cursorX = 0
     private var cursorY = 0
 
-    private val stepPx: Int by lazy { (26 * resources.displayMetrics.density).toInt() }
+    private val baseStepPx: Int by lazy { (26 * resources.displayMetrics.density).toInt() }
+
+    /** Шаг с учётом выбранной скорости (настройка лаунчера 1× … 3×). */
+    private val stepPx: Int
+        get() = (baseStepPx * TouchBridgeSettings.cursorSpeed(this))
+            .toInt()
+            .coerceIn(8, 240)
 
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         refreshVisibility()
