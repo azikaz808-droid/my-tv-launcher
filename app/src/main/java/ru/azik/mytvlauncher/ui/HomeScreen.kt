@@ -481,12 +481,17 @@ private fun SettingsDialog(
                     color = Color(0xFFDCE8FF)
                 )
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TouchBridgeSettings.SPEED_OPTIONS.forEach { option ->
                         val selected = kotlin.math.abs(option - speed) < 0.01f
-                        TextButton(onClick = { onSpeedSelected(option) }) {
+                        TextButton(
+                            onClick = { onSpeedSelected(option) },
+                            modifier = Modifier
+                                .clip(ChipShape)
+                                .background(if (selected) Color(0x407FB2FF) else Color(0x00000000))
+                        ) {
                             Text(
-                                text = "×" + formatSpeed(option),
+                                text = (if (selected) "✓ " else "") + "×" + formatSpeed(option),
                                 fontSize = 16.sp,
                                 color = if (selected) Color(0xFF7FB2FF) else Color(0xFFB9C8E6),
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
