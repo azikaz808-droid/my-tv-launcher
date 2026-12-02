@@ -1,0 +1,19 @@
+# Gradle / Android
+.gradle/
+build/
+captures/
+local.properties
+.kotlin/
+
+# IDE
+.idea/
+*.iml
+*.hprof
+
+# OS
+.DS_Store
+Thumbs.db
+
+# APK, который CI складывает в artifacts, в репозитории не нужен
+*.apk
+*.aab
