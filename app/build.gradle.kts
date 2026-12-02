@@ -1,4 +1,4 @@
-plugins {
+﻿plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
@@ -11,16 +11,16 @@ android {
         applicationId = "ru.azik.mytvlauncher"
         minSdk = 23
         targetSdk = 30
-        versionCode = 5
-        versionName = "1.3.1"
+        versionCode = 6
+        versionName = "1.3.2"
     }
 
     signingConfigs {
         getByName("debug") {
-            // Постоянная подпись: ключ лежит в app/keystore.jks (PKCS12, alias «mytv»).
-            // Без него каждая сборка в CI получала бы новый случайный debug-ключ,
-            // и обновить приложение поверх установленного было бы невозможно
-            // («signatures do not match»). Репозиторий личный, секрет не критичен.
+            // РџРѕСЃС‚РѕСЏРЅРЅР°СЏ РїРѕРґРїРёСЃСЊ: РєР»СЋС‡ Р»РµР¶РёС‚ РІ app/keystore.jks (PKCS12, alias В«mytvВ»).
+            // Р‘РµР· РЅРµРіРѕ РєР°Р¶РґР°СЏ СЃР±РѕСЂРєР° РІ CI РїРѕР»СѓС‡Р°Р»Р° Р±С‹ РЅРѕРІС‹Р№ СЃР»СѓС‡Р°Р№РЅС‹Р№ debug-РєР»СЋС‡,
+            // Рё РѕР±РЅРѕРІРёС‚СЊ РїСЂРёР»РѕР¶РµРЅРёРµ РїРѕРІРµСЂС… СѓСЃС‚Р°РЅРѕРІР»РµРЅРЅРѕРіРѕ Р±С‹Р»Рѕ Р±С‹ РЅРµРІРѕР·РјРѕР¶РЅРѕ
+            // (В«signatures do not matchВ»). Р РµРїРѕР·РёС‚РѕСЂРёР№ Р»РёС‡РЅС‹Р№, СЃРµРєСЂРµС‚ РЅРµ РєСЂРёС‚РёС‡РµРЅ.
             storeFile = file("keystore.jks")
             storeType = "PKCS12"
             storePassword = "mytv123"
