@@ -14,8 +14,8 @@ data class WeatherInfo(
     val code: Int,
     val fetchedAt: Long
 ) {
-    val symbol: String get() = symbolFor(code)
-    val description: String get() = descriptionFor(code)
+    val symbol: String get() = WeatherProvider.symbolFor(code)
+    val description: String get() = WeatherProvider.descriptionFor(code)
 }
 
 /**
