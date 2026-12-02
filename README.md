@@ -39,6 +39,29 @@ adb shell am start -n ru.azik.mytvlauncher/.MainActivity
 Поддерживаются `wallpaper.png`, `wallpaper.jpg`, `wallpaper.webp`. Пока файла нет,
 рисуется градиент из кода (`WallpaperLayer` в `ui/HomeScreen.kt`).
 
+## Виртуальный курсор для VAR.TV (TouchBridge)
+
+VAR.TV — тач-приложение, а пульт приставки присылает только D-pad. Лаунчер умеет включить
+виртуальный курсор: служба доступности рисует круг поверх экрана, D-pad двигает его,
+OK/Enter отправляет тап в точку курсора через `dispatchGesture`, Back не перехватывается.
+
+При нажатии на плитку VAR.TV лаунчер спрашивает: «С курсором» / «Без курсора».
+Первый раз службу нужно включить вручную:
+
+1. В диалоге выберите «С курсором» — лаунчер сам откроет «Специальные возможности».
+2. Найдите **MyTV TouchBridge** и включите.
+3. Вернитесь и снова нажмите VAR.TV → «С курсором».
+
+Или одной командой:
+
+```bash
+adb shell settings put secure enabled_accessibility_services ru.azik.mytvlauncher/ru.azik.mytvlauncher.touch.TouchBridgeService
+adb shell settings put secure accessibility_enabled 1
+```
+
+Вернувшись на рабочий стол, лаунчер выключает курсор сам — иначе служба перехватывала бы
+D-pad в самом лаунчере.
+
 ## Сборка
 
 ### В GitHub Actions (основной путь)
@@ -54,6 +77,16 @@ adb shell am start -n ru.azik.mytvlauncher/.MainActivity
 ./gradlew assembleDebug
 # APK: app/build/outputs/apk/debug/app-debug.apk
 ```
+
+### Подпись
+
+Debug-сборка подписывается постоянным ключом `app/keystore.jks` (PKCS12, alias `mytv`,
+пароль `mytv123`), поэтому новые APK ставятся поверх старых без «signatures do not match».
+Ключ закоммичен осознанно: репозиторий личный, а обновления идут через CI.
+
+Если понадобится сменить ключ: удалите старый APK с приставки
+(`adb uninstall ru.azik.mytvlauncher`), обновите `signingConfigs` в `app/build.gradle.kts`
+под новый keystore и соберите заново.
 
 ## Установка на приставку
 
@@ -73,8 +106,12 @@ app/src/main/java/ru/azik/mytvlauncher/
 ├── MainActivity.kt          # вход, fullscreen, Compose-контент
 ├── data/AppRepository.kt    # список 7 приложений, иконки, installed-флаг
 ├── data/WallpaperProvider.kt# загрузка wallpaper.* из filesDir
-├── ui/HomeScreen.kt         # часы, дата, сетка, фон, фокус-анимация
+├── touch/TouchBridgeService.kt  # служба доступности: курсор + dispatchGesture
+├── touch/TouchBridgeSettings.kt # состояние курсора и проверка службы
+├── ui/HomeScreen.kt         # часы, дата, сетка, фон, фокус-анимация, диалог VAR.TV
 └── ui/theme/Theme.kt        # тёмная палитра Material3
+app/src/main/res/xml/touch_bridge_service.xml  # конфиг службы доступности
+app/keystore.jks             # постоянный ключ подписи (PKCS12, mytv/mytv123)
 ```
 
 ## Ограничения
@@ -83,6 +120,8 @@ app/src/main/java/ru/azik/mytvlauncher/
 - **Package visibility (Android 11)**: пакеты плиток обязаны быть объявлены в `<queries>`
   манифеста, иначе `getLaunchIntentForPackage()` вернёт `null` и плитка будет серой.
   Добавляя новый тайл, не забудьте про `<queries>`.
-- Подписи нет: debug-APK ставится вручную, для автообновления понадобится постоянный keystore.
+- Подпись постоянная: `app/keystore.jks` (PKCS12, `mytv`/`mytv123`), см. «Подпись» выше.
+- TouchBridge перехватывает D-pad только когда курсор включён; при выходе на рабочий стол
+  лаунчер его выключает.
 - Плитки Seena/Alpac заранее заведены как заглушки; когда появятся реальные APK —
   достаточно поправить пакеты в `AppRepository.TARGETS`.

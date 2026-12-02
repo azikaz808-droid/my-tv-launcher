@@ -11,8 +11,22 @@ android {
         applicationId = "ru.azik.mytvlauncher"
         minSdk = 23
         targetSdk = 30
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            // Постоянная подпись: ключ лежит в app/keystore.jks (PKCS12, alias «mytv»).
+            // Без него каждая сборка в CI получала бы новый случайный debug-ключ,
+            // и обновить приложение поверх установленного было бы невозможно
+            // («signatures do not match»). Репозиторий личный, секрет не критичен.
+            storeFile = file("keystore.jks")
+            storeType = "PKCS12"
+            storePassword = "mytv123"
+            keyAlias = "mytv"
+            keyPassword = "mytv123"
+        }
     }
 
     buildTypes {

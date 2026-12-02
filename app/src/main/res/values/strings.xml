@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">MyTV Launcher</string>
+    <string name="touch_bridge_label">MyTV TouchBridge</string>
+    <string name="touch_bridge_description">Виртуальный курсор для приложений под управлением касаниями (VAR.TV). D-pad двигает курсор, OK — нажатие, Back — назад. Включается из лаунчера.</string>
 </resources>

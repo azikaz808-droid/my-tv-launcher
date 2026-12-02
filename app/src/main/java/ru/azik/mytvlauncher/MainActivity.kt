@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import ru.azik.mytvlauncher.touch.TouchBridgeSettings
 import ru.azik.mytvlauncher.ui.HomeScreen
 import ru.azik.mytvlauncher.ui.theme.MyTvLauncherTheme
 
@@ -26,5 +27,12 @@ class MainActivity : ComponentActivity() {
                 HomeScreen()
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Курсор нужен только внутри VAR.TV. Вернувшись на рабочий стол, выключаем его,
+        // иначе он перехватывал бы D-pad в лаунчере.
+        TouchBridgeSettings.setCursorEnabled(this, false)
     }
 }

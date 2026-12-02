@@ -1,5 +1,6 @@
 package ru.azik.mytvlauncher.ui
 
+import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import android.widget.Toast
@@ -21,7 +22,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +55,7 @@ import kotlinx.coroutines.delay
 import ru.azik.mytvlauncher.data.AppEntry
 import ru.azik.mytvlauncher.data.AppRepository
 import ru.azik.mytvlauncher.data.WallpaperProvider
+import ru.azik.mytvlauncher.touch.TouchBridgeSettings
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -64,6 +68,27 @@ fun HomeScreen() {
     val apps = remember { AppRepository(context).resolveAll() }
     val wallpaper = remember { WallpaperProvider.load(context) }
     var now by remember { mutableStateOf(Date()) }
+    var varDialog by remember { mutableStateOf(false) }
+
+    val onEntryClick: (AppEntry) -> Unit = { entry ->
+        if (!entry.installed) {
+            Toast.makeText(context, "${entry.title} не установлен", Toast.LENGTH_SHORT).show()
+        } else if (entry.packageName == AppRepository.VAR_TV) {
+            // VAR.TV — тач-приложение; перед запуском предлагаем виртуальный курсор.
+            varDialog = true
+        } else {
+            entry.launchIntent?.let { intent ->
+                runCatching { context.startActivity(intent) }
+                    .onFailure {
+                        Toast.makeText(
+                            context,
+                            "Не удалось запустить ${entry.title}",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -84,7 +109,7 @@ fun HomeScreen() {
             Spacer(Modifier.weight(0.55f))
             ClockAndDate(now)
             Spacer(Modifier.height(56.dp))
-            AppGrid(apps)
+            AppGrid(apps, onClick = onEntryClick)
             Spacer(Modifier.weight(0.45f))
         }
 
@@ -93,6 +118,20 @@ fun HomeScreen() {
                 .align(Alignment.TopEnd)
                 .padding(28.dp)
         )
+
+        if (varDialog) {
+            VarTvDialog(
+                onDismiss = { varDialog = false },
+                onWithCursor = {
+                    varDialog = false
+                    launchVar(context, cursor = true)
+                },
+                onWithoutCursor = {
+                    varDialog = false
+                    launchVar(context, cursor = false)
+                }
+            )
+        }
     }
 }
 
@@ -188,8 +227,7 @@ private fun ClockAndDate(now: Date) {
 /* ---------------------------------------------------------------- сетка */
 
 @Composable
-private fun AppGrid(apps: List<AppEntry>) {
-    val context = LocalContext.current
+private fun AppGrid(apps: List<AppEntry>, onClick: (AppEntry) -> Unit) {
     val firstFocus = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
@@ -210,26 +248,7 @@ private fun AppGrid(apps: List<AppEntry>) {
                     val isFirst = rowIndex == 0 && columnIndex == 0
                     AppTile(
                         entry = entry,
-                        onClick = {
-                            if (entry.installed) {
-                                entry.launchIntent?.let { intent ->
-                                    runCatching { context.startActivity(intent) }
-                                        .onFailure {
-                                            Toast.makeText(
-                                                context,
-                                                "Не удалось запустить ${entry.title}",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                        }
-                                }
-                            } else {
-                                Toast.makeText(
-                                    context,
-                                    "${entry.title} не установлен",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        },
+                        onClick = { onClick(entry) },
                         modifier = if (isFirst) Modifier.focusRequester(firstFocus) else Modifier
                     )
                 }
@@ -365,5 +384,69 @@ private fun SettingsCorner(modifier: Modifier = Modifier) {
         Text(text = "⚙", fontSize = 20.sp, color = Color.White)
         Spacer(Modifier.width(8.dp))
         Text(text = "Настройки", fontSize = 15.sp, color = Color(0xFFB9C8E6))
+    }
+}
+
+/* ------------------------------------------------------- VAR.TV и курсор */
+
+@Composable
+private fun VarTvDialog(
+    onDismiss: () -> Unit,
+    onWithCursor: () -> Unit,
+    onWithoutCursor: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("VAR.TV и виртуальный курсор") },
+        text = {
+            Text(
+                "VAR.TV управляется касаниями, а пульт присылает только D-pad. " +
+                    "Включить виртуальный курсор TouchBridge?\n\n" +
+                    "D-pad двигает курсор, OK — нажатие в точку курсора, Back — назад."
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onWithCursor) { Text("С курсором") }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onWithoutCursor) { Text("Без курсора") }
+                TextButton(onClick = onDismiss) { Text("Отмена") }
+            }
+        }
+    )
+}
+
+/**
+ * Включает/выключает курсор и запускает VAR.TV.
+ * Если служба ещё не включена в настройках доступности — открываем их и подсказываем.
+ */
+private fun launchVar(context: Context, cursor: Boolean) {
+    TouchBridgeSettings.setCursorEnabled(context, cursor)
+
+    if (cursor && !TouchBridgeSettings.isServiceEnabled(context)) {
+        Toast.makeText(
+            context,
+            "Включите службу «MyTV TouchBridge» в Настройки → Специальные возможности",
+            Toast.LENGTH_LONG
+        ).show()
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+        return
+    }
+
+    val intent = context.packageManager.getLaunchIntentForPackage(AppRepository.VAR_TV)
+    if (intent == null) {
+        Toast.makeText(context, "VAR.TV не установлен", Toast.LENGTH_SHORT).show()
+        return
+    }
+    runCatching {
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.onFailure {
+        Toast.makeText(context, "Не удалось запустить VAR.TV", Toast.LENGTH_SHORT).show()
     }
 }

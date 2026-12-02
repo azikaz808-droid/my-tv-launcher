@@ -66,6 +66,9 @@ class AppRepository(private val context: Context) {
     companion object {
         private const val TAG = "AppRepository"
 
+        /** Пакет VAR.TV: для него в лаунчере предлагается виртуальный курсор TouchBridge. */
+        const val VAR_TV = "com.varmatch.sports"
+
         val TARGETS: List<AppTarget> = listOf(
             AppTarget("SmartTube", "org.smarttube.stable", listOf("org.smarttube.beta")),
             AppTarget("Televizo", "com.ottplay.ottplay", listOf("com.ottplay.ottplay.premium")),
@@ -73,7 +76,7 @@ class AppRepository(private val context: Context) {
             AppTarget("Alpac", "com.alpac.tv"),
             AppTarget("DDD Player", "top.rootu.dddplayer"),
             AppTarget("File Manager+", "com.alphainventor.filemanager"),
-            AppTarget("VAR.TV", "com.varmatch.sports")
+            AppTarget("VAR.TV", VAR_TV)
         )
     }
 }
