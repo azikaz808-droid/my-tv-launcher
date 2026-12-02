@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -26,10 +27,12 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,37 +41,122 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import ru.azik.mytvlauncher.data.AppEntry
 import ru.azik.mytvlauncher.data.AppRepository
+import ru.azik.mytvlauncher.data.NetworkKind
+import ru.azik.mytvlauncher.data.NetworkState
+import ru.azik.mytvlauncher.data.NetworkStatus
+import ru.azik.mytvlauncher.data.SystemActions
 import ru.azik.mytvlauncher.data.WallpaperProvider
+import ru.azik.mytvlauncher.data.WeatherInfo
+import ru.azik.mytvlauncher.data.WeatherProvider
 import ru.azik.mytvlauncher.touch.TouchBridgeSettings
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 private val TileShape = RoundedCornerShape(30.dp)
+private val ChipShape = RoundedCornerShape(50)
+
+/** Плитка главного экрана: приложение или системный список всех программ. */
+sealed interface HomeTile {
+    data class App(val entry: AppEntry) : HomeTile
+    object AllApps : HomeTile
+}
 
 @Composable
 fun HomeScreen() {
     val context = LocalContext.current
-    val apps = remember { AppRepository(context).resolveAll() }
-    val wallpaper = remember { WallpaperProvider.load(context) }
+    val repository = remember { AppRepository(context) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+
+    var apps by remember { mutableStateOf(repository.resolveAll()) }
+    var wallpaper by remember { mutableStateOf<ImageBitmap?>(null) }
+    var weather by remember { mutableStateOf(WeatherProvider.cached(context)) }
+    var network by remember { mutableStateOf(NetworkStatus.read(context)) }
     var now by remember { mutableStateOf(Date()) }
     var varDialog by remember { mutableStateOf(false) }
+
+    // Каждый возврат на рабочий стол: новая случайная картинка, свежий список приложений и сети.
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                wallpaper = WallpaperProvider.loadRandom(context)
+                apps = repository.resolveAll()
+                network = NetworkStatus.read(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(Unit) {
+        wallpaper = WallpaperProvider.loadRandom(context)
+    }
+
+    LaunchedEffect(Unit) {
+        if (WeatherProvider.isStale(weather)) {
+            weather = WeatherProvider.fetch(context) ?: weather
+        }
+        while (true) {
+            delay(15 * 60 * 1_000L)
+            weather = WeatherProvider.fetch(context) ?: weather
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = Date()
+            delay(1_000L)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(20_000L)
+            network = NetworkStatus.read(context)
+        }
+    }
+
+    val tiles = remember(apps) { apps.map { HomeTile.App(it) } + HomeTile.AllApps }
+
+    val refreshWeather: () -> Unit = {
+        scope.launch { weather = WeatherProvider.fetch(context) ?: weather }
+    }
+
+    val openAllApps: () -> Unit = {
+        if (!SystemActions.openAllApps(context)) {
+            Toast.makeText(context, "Не удалось открыть список приложений", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val openVoice: () -> Unit = {
+        if (!SystemActions.openVoiceSearch(context)) {
+            Toast.makeText(context, "Голосовой поиск недоступен", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     val onEntryClick: (AppEntry) -> Unit = { entry ->
         if (!entry.installed) {
@@ -90,15 +178,18 @@ fun HomeScreen() {
         }
     }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            now = Date()
-            delay(1_000L)
-        }
-    }
-
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         WallpaperLayer(wallpaper)
+
+        TopBar(
+            weather = weather,
+            network = network,
+            onRefreshWeather = refreshWeather,
+            onVoiceSearch = openVoice,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(28.dp)
+        )
 
         Column(
             modifier = Modifier
@@ -109,15 +200,9 @@ fun HomeScreen() {
             Spacer(Modifier.weight(0.55f))
             ClockAndDate(now)
             Spacer(Modifier.height(56.dp))
-            AppGrid(apps, onClick = onEntryClick)
+            AppGrid(tiles = tiles, onAppClick = onEntryClick, onAllApps = openAllApps)
             Spacer(Modifier.weight(0.45f))
         }
-
-        SettingsCorner(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(28.dp)
-        )
 
         if (varDialog) {
             VarTvDialog(
@@ -146,12 +231,13 @@ private fun WallpaperLayer(wallpaper: ImageBitmap?) {
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop
         )
+        // Scrim: тёмный градиент поверх фото — иконки и часы читаются на любой картинке.
         Box(
             Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color(0xCC07101F), Color(0x990B172C), Color(0xE6040A14))
+                        listOf(Color(0x8C040C16), Color(0x99070F1E), Color(0xB3040A14))
                     )
                 )
         )
@@ -224,10 +310,167 @@ private fun ClockAndDate(now: Date) {
     }
 }
 
+/* ------------------------------------------------------------ верхний ряд */
+
+@Composable
+private fun TopBar(
+    weather: WeatherInfo?,
+    network: NetworkState,
+    onRefreshWeather: () -> Unit,
+    onVoiceSearch: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        FocusableChip(onClick = onVoiceSearch) {
+            MicGlyph()
+            Spacer(Modifier.width(10.dp))
+            Text(text = "Голос", fontSize = 15.sp, color = Color(0xFFB9C8E6))
+        }
+        FocusableChip(onClick = onRefreshWeather) {
+            Text(text = weather?.symbol ?: "🌡", fontSize = 20.sp)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = if (weather != null) "${weather.temperature}°" else "--°",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(text = WeatherProvider.CITY, fontSize = 12.sp, color = Color(0xFF8FA3C8))
+        }
+        NetworkChip(network)
+        FocusableChip(onClick = {
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        }) {
+            Text(text = "⚙", fontSize = 18.sp, color = Color.White)
+            Spacer(Modifier.width(8.dp))
+            Text(text = "Настройки", fontSize = 15.sp, color = Color(0xFFB9C8E6))
+        }
+    }
+}
+
+@Composable
+private fun FocusableChip(
+    onClick: () -> Unit,
+    content: @Composable RowScope.() -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier
+            .clip(ChipShape)
+            .background(if (focused) Color(0x33FFFFFF) else Color(0x14FFFFFF))
+            .border(
+                width = 1.dp,
+                color = if (focused) Color(0xFF7FB2FF) else Color(0x22FFFFFF),
+                shape = ChipShape
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content
+    )
+}
+
+/** Индикатор сети: не кликабелен, чтобы не перетягивать фокус. */
+@Composable
+private fun NetworkChip(network: NetworkState) {
+    Row(
+        modifier = Modifier
+            .clip(ChipShape)
+            .background(Color(0x14FFFFFF))
+            .border(width = 1.dp, color = Color(0x22FFFFFF), shape = ChipShape)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        NetworkGlyph(
+            kind = network.kind,
+            color = if (network.online) Color(0xFF8FE3B0) else Color(0xFFCD7A7A)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = network.label,
+            fontSize = 14.sp,
+            color = if (network.online) Color(0xFFB9C8E6) else Color(0xFFCD7A7A)
+        )
+    }
+}
+
+@Composable
+private fun MicGlyph(modifier: Modifier = Modifier) {
+    Canvas(modifier.size(20.dp)) {
+        val w = size.width
+        drawRoundRect(
+            color = Color.White,
+            topLeft = Offset(w * 0.36f, w * 0.02f),
+            size = Size(w * 0.28f, w * 0.52f),
+            cornerRadius = CornerRadius(w * 0.14f)
+        )
+        drawArc(
+            color = Color.White,
+            startAngle = 0f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset(w * 0.22f, w * 0.24f),
+            size = Size(w * 0.56f, w * 0.42f),
+            style = Stroke(width = w * 0.09f)
+        )
+        drawLine(Color.White, Offset(w * 0.5f, w * 0.66f), Offset(w * 0.5f, w * 0.84f), strokeWidth = w * 0.09f)
+        drawLine(Color.White, Offset(w * 0.34f, w * 0.86f), Offset(w * 0.66f, w * 0.86f), strokeWidth = w * 0.09f)
+    }
+}
+
+@Composable
+private fun NetworkGlyph(kind: NetworkKind, color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(20.dp)) {
+        val w = size.width
+        val stroke = Stroke(width = w * 0.10f)
+        when (kind) {
+            NetworkKind.WIFI -> {
+                drawArc(color, 210f, 120f, false, Offset(w * 0.08f, w * 0.04f), Size(w * 0.84f, w * 0.84f), style = stroke)
+                drawArc(color, 210f, 120f, false, Offset(w * 0.24f, w * 0.24f), Size(w * 0.52f, w * 0.52f), style = stroke)
+                drawCircle(color, radius = w * 0.10f, center = Offset(w * 0.5f, w * 0.80f))
+            }
+            NetworkKind.ETHERNET -> {
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(w * 0.26f, w * 0.12f),
+                    size = Size(w * 0.48f, w * 0.28f),
+                    cornerRadius = CornerRadius(w * 0.05f)
+                )
+                repeat(3) { index ->
+                    val x = w * (0.36f + index * 0.14f)
+                    drawLine(color, Offset(x, w * 0.40f), Offset(x, w * 0.62f), strokeWidth = w * 0.08f)
+                }
+                drawLine(color, Offset(w * 0.28f, w * 0.86f), Offset(w * 0.72f, w * 0.86f), strokeWidth = w * 0.08f)
+            }
+            else -> {
+                drawCircle(color, radius = w * 0.30f, center = Offset(w * 0.5f, w * 0.5f), style = stroke)
+                drawCircle(color, radius = w * 0.10f, center = Offset(w * 0.5f, w * 0.5f))
+            }
+        }
+    }
+}
+
 /* ---------------------------------------------------------------- сетка */
 
 @Composable
-private fun AppGrid(apps: List<AppEntry>, onClick: (AppEntry) -> Unit) {
+private fun AppGrid(
+    tiles: List<HomeTile>,
+    onAppClick: (AppEntry) -> Unit,
+    onAllApps: () -> Unit
+) {
     val firstFocus = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
@@ -239,18 +482,25 @@ private fun AppGrid(apps: List<AppEntry>, onClick: (AppEntry) -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(30.dp)
     ) {
-        apps.chunked(4).forEachIndexed { rowIndex, row ->
+        tiles.chunked(4).forEachIndexed { rowIndex, row ->
             Row(
                 horizontalArrangement = Arrangement.spacedBy(26.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                row.forEachIndexed { columnIndex, entry ->
+                row.forEachIndexed { columnIndex, tile ->
                     val isFirst = rowIndex == 0 && columnIndex == 0
-                    AppTile(
-                        entry = entry,
-                        onClick = { onClick(entry) },
-                        modifier = if (isFirst) Modifier.focusRequester(firstFocus) else Modifier
-                    )
+                    val modifier = if (isFirst) Modifier.focusRequester(firstFocus) else Modifier
+                    when (tile) {
+                        is HomeTile.App -> AppTile(
+                            entry = tile.entry,
+                            onClick = { onAppClick(tile.entry) },
+                            modifier = modifier
+                        )
+                        HomeTile.AllApps -> AllAppsTile(
+                            onClick = onAllApps,
+                            modifier = modifier
+                        )
+                    }
                 }
             }
         }
@@ -264,30 +514,13 @@ private fun AppTile(
     modifier: Modifier = Modifier
 ) {
     var focused by remember { mutableStateOf(false) }
-
     val scale by animateFloatAsState(
         targetValue = if (focused) 1.10f else 1f,
         animationSpec = tween(durationMillis = 180),
         label = "tileScale"
     )
-    val glow by animateFloatAsState(
-        targetValue = if (focused) 1f else 0f,
-        animationSpec = tween(durationMillis = 180),
-        label = "tileGlow"
-    )
 
     val active = entry.installed
-    val tileColor = when {
-        focused && active -> Color(0xF2263C68)
-        focused -> Color(0xE62A2E3A)
-        active -> Color(0x1A16233B)
-        else -> Color(0x12000000)
-    }
-    val borderColor = when {
-        focused && active -> Color(0xFF7FB2FF)
-        focused -> Color(0x66FFFFFF)
-        else -> Color(0x22FFFFFF)
-    }
     val icon = entry.icon
 
     Column(
@@ -302,19 +535,7 @@ private fun AppTile(
             .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(
-            modifier = Modifier
-                .size(132.dp)
-                .shadow(elevation = (glow * 26f).dp, shape = TileShape)
-                .clip(TileShape)
-                .background(tileColor)
-                .border(
-                    width = if (focused) 2.dp else 1.dp,
-                    color = borderColor,
-                    shape = TileShape
-                ),
-            contentAlignment = Alignment.Center
-        ) {
+        TileBox(focused = focused, active = active) {
             if (icon != null) {
                 Image(
                     bitmap = icon,
@@ -332,58 +553,131 @@ private fun AppTile(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
-        Text(
-            text = entry.title,
-            fontSize = 18.sp,
-            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (active) Color.White else Color(0xFF6B7690),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
+        TileCaption(
+            title = entry.title,
+            active = active,
+            focused = focused,
+            note = if (active) null else "не установлено"
         )
-        if (!active) {
-            Text(
-                text = "не установлено",
-                fontSize = 11.sp,
-                color = Color(0xFF4C5566),
-                maxLines = 1
-            )
-        }
     }
 }
 
-/* ------------------------------------------------------------- настройки */
+@Composable
+private fun AllAppsTile(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.10f else 1f,
+        animationSpec = tween(durationMillis = 180),
+        label = "allAppsScale"
+    )
+
+    Column(
+        modifier = modifier
+            .width(170.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        TileBox(focused = focused, active = true) {
+            AllAppsGlyph()
+        }
+        TileCaption(title = "Все приложения", active = true, focused = focused, note = null)
+    }
+}
+
+/** Общая «плитка»: фон, рамка, свечение фокуса. */
+@Composable
+private fun TileBox(
+    focused: Boolean,
+    active: Boolean,
+    content: @Composable () -> Unit
+) {
+    val glow by animateFloatAsState(
+        targetValue = if (focused) 1f else 0f,
+        animationSpec = tween(durationMillis = 180),
+        label = "tileGlow"
+    )
+    val tileColor = when {
+        focused && active -> Color(0xF2263C68)
+        focused -> Color(0xE62A2E3A)
+        active -> Color(0x1A16233B)
+        else -> Color(0x12000000)
+    }
+    val borderColor = when {
+        focused && active -> Color(0xFF7FB2FF)
+        focused -> Color(0x66FFFFFF)
+        else -> Color(0x22FFFFFF)
+    }
+
+    Box(
+        modifier = Modifier
+            .size(132.dp)
+            .shadow(elevation = (glow * 26f).dp, shape = TileShape)
+            .clip(TileShape)
+            .background(tileColor)
+            .border(
+                width = if (focused) 2.dp else 1.dp,
+                color = borderColor,
+                shape = TileShape
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        content()
+    }
+}
 
 @Composable
-private fun SettingsCorner(modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    var focused by remember { mutableStateOf(false) }
+private fun TileCaption(
+    title: String,
+    active: Boolean,
+    focused: Boolean,
+    note: String?
+) {
+    Spacer(Modifier.height(12.dp))
+    Text(
+        text = title,
+        fontSize = 18.sp,
+        fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal,
+        color = if (active) Color.White else Color(0xFF6B7690),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center
+    )
+    if (note != null) {
+        Text(
+            text = note,
+            fontSize = 11.sp,
+            color = Color(0xFF4C5566),
+            maxLines = 1
+        )
+    }
+}
 
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (focused) Color(0x33FFFFFF) else Color(0x14FFFFFF))
-            .border(
-                width = 1.dp,
-                color = if (focused) Color(0xFF7FB2FF) else Color(0x22FFFFFF),
-                shape = RoundedCornerShape(50)
-            )
-            .onFocusChanged { focused = it.isFocused }
-            .clickable {
-                runCatching {
-                    context.startActivity(
-                        Intent(Settings.ACTION_SETTINGS)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
-                }
+/** Иконка «Все приложения»: сетка 3×3. */
+@Composable
+private fun AllAppsGlyph(modifier: Modifier = Modifier) {
+    Canvas(modifier.size(84.dp)) {
+        val cell = size.minDimension / 3f
+        val pad = cell * 0.13f
+        val side = cell - pad * 2
+        for (row in 0..2) {
+            for (column in 0..2) {
+                drawRoundRect(
+                    color = Color(0xFFDCE8FF),
+                    topLeft = Offset(column * cell + pad, row * cell + pad),
+                    size = Size(side, side),
+                    cornerRadius = CornerRadius(cell * 0.18f)
+                )
             }
-            .padding(horizontal = 18.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(text = "⚙", fontSize = 20.sp, color = Color.White)
-        Spacer(Modifier.width(8.dp))
-        Text(text = "Настройки", fontSize = 15.sp, color = Color(0xFFB9C8E6))
+        }
     }
 }
 

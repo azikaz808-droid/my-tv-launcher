@@ -1,41 +1,78 @@
 package ru.azik.mytvlauncher.data
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.Log
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import java.io.File
+import kotlin.random.Random
 
 /**
- * Обои главного экрана.
+ * Обои главного экрана — случайная картинка из папки.
  *
- * Если в `getExternalFilesDir(null)` (или `filesDir`) лежит файл `wallpaper.png`, `wallpaper.jpg`
- * либо `wallpaper.webp`, он используется как фон; иначе рисуется градиент в коде.
+ * Папка: /sdcard/Android/data/ru.azik.mytvlauncher/files/wallpapers/
+ *   adb push photo.jpg /sdcard/Android/data/ru.azik.mytvlauncher/files/wallpapers/
  *
- * Подмена без сборки APK:
- *   adb push wallpaper.png /sdcard/Android/data/ru.azik.mytvlauncher/files/wallpaper.png
+ * Картинка выбирается заново при каждом старте и каждом возврате на рабочий стол;
+ * предыдущая не повторяется (если файлов больше одного). Поверх всегда рисуется
+ * затемняющий градиент, поэтому иконки читаются на любом фото.
+ *
+ * Если папки нет или она пуста — используется градиент с сеткой из кода.
  */
 object WallpaperProvider {
 
-    private val FILE_NAMES = listOf(
-        "wallpaper.png",
-        "wallpaper.jpg",
-        "wallpaper.jpeg",
-        "wallpaper.webp"
-    )
+    private const val TAG = "WallpaperProvider"
+    private const val PREFS = "wallpaper_prefs"
+    private const val KEY_LAST = "last_file"
+    private const val MAX_SAMPLE_SIZE = 1920
 
-    fun load(context: Context): ImageBitmap? {
-        val directories = listOfNotNull(context.getExternalFilesDir(null), context.filesDir)
-        for (directory in directories) {
-            for (name in FILE_NAMES) {
-                val file = File(directory, name)
-                if (!file.isFile) continue
-                val bitmap = runCatching {
-                    BitmapFactory.decodeFile(file.absolutePath)
-                }.getOrNull() ?: continue
-                return bitmap.asImageBitmap()
+    private val EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "bmp")
+
+    fun directory(context: Context): File =
+        File(context.getExternalFilesDir(null) ?: context.filesDir, "wallpapers")
+
+    fun ensureDirectory(context: Context): File =
+        directory(context).apply { if (!isDirectory) mkdirs() }
+
+    fun list(context: Context): List<File> =
+        directory(context)
+            .listFiles { file -> file.isFile && file.extension.lowercase() in EXTENSIONS }
+            ?.sortedBy { it.name.lowercase() }
+            .orEmpty()
+
+    /** Случайная картинка, не повторяющая предыдущую. null — если папка пуста. */
+    fun loadRandom(context: Context): ImageBitmap? {
+        val files = list(context)
+        if (files.isEmpty()) return null
+
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val last = prefs.getString(KEY_LAST, null)
+        val candidates = if (files.size > 1) files.filter { it.name != last } else files
+        val chosen = candidates[Random.nextInt(candidates.size)]
+
+        prefs.edit().putString(KEY_LAST, chosen.name).apply()
+        return decode(chosen)
+    }
+
+    private fun decode(file: File): ImageBitmap? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+
+        var sampleSize = 1
+        if (bounds.outWidth > 0) {
+            while (bounds.outWidth / (sampleSize * 2) >= MAX_SAMPLE_SIZE) {
+                sampleSize *= 2
             }
         }
-        return null
-    }
+
+        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val bitmap: Bitmap = BitmapFactory.decodeFile(file.absolutePath, options)
+            ?: throw IllegalStateException("не удалось декодировать ${file.name}")
+
+        bitmap.asImageBitmap()
+    }.onFailure {
+        Log.w(TAG, "битая картинка ${file.name}", it)
+    }.getOrNull()
 }

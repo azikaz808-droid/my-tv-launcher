@@ -1,43 +1,59 @@
 # MyTV Launcher — лаунчер для Tanix W2 (Android TV)
 
-Минималистичный домашний экран в стиле Apple TV: крупные часы, дата и сетка плиток
-с приложениями. Написан на Kotlin + Jetpack Compose, собирается в GitHub Actions
-(Android Studio на компьютере не требуется).
+Минималистичный домашний экран в стиле Apple TV: крупные часы, дата, сетка плиток
+с приложениями, погода и голосовой поиск. Написан на Kotlin + Jetpack Compose,
+собирается в GitHub Actions (Android Studio на компьютере не требуется).
+
+Версия 1.2.
 
 ## Экран
 
 - **Часы** — 148 sp, тонкий шрифт, тикают каждую секунду.
 - **Дата** — по-русски, например «Вторник, 2 декабря».
 - **Сетка 7 плиток** (4 + 3, по центру):
-  | Плитка | Пакет |
+  | Плитка | Что открывает |
   |---|---|
   | SmartTube | `org.smarttube.stable` |
   | Televizo | `com.ottplay.ottplay` |
-  | Seena | `com.seena.app` (APK v1.9.10 в `apks/`) |
-  | Alpac | `cc.alcopa.tv` (APK пока нет) |
-  | DDD Player | `top.rootu.dddplayer` |
+  | Seena | `com.seena.app` |
+  | Alpac | `cc.alcopa.tv` |
   | File Manager+ | `com.alphainventor.filemanager` |
   | VAR.TV | `com.varmatch.sports` |
+  | Все приложения | системный список приложений Android |
 
   Если приложения на устройстве нет — плитка остаётся на месте, но серая и неактивная
   (нажатие показывает «не установлен»).
 - **Фокус** — плитка увеличивается до 1.10, вокруг появляется голубая рамка и свечение.
-- **Обои** — тёмный градиент с сеткой, поверх — синяя подсветка.
-- **Настройки** — кнопка «⚙ Настройки» в правом верхнем углу (открывает системные настройки).
+- **Погода** — правый верхний угол, Смоленск, [Open-Meteo](https://open-meteo.com)
+  (бесплатно, без ключа). Нажатие на плитку — обновить. Кэш живёт 10 минут и переживает
+  отсутствие сети.
+- **Индикатор сети** — рядом с погодой: Wi-Fi или LAN (Ethernet), зелёный — интернет есть.
+- **Голос** — кнопка «Голос» запускает системный голосовой поиск Android TV
+  (`ACTION_ASSIST`, его обслуживает Google TV, при отсутствии — `ACTION_VOICE_COMMAND`).
+- **Настройки** — кнопка «⚙ Настройки» рядом, открывает системные настройки.
 
-## Подмена обоев без сборки APK
+## Обои
 
-Положите картинку в приватную папку приложения и перезапустите лаунчер:
+Картинки берутся из папки приложения (создаётся автоматически):
+
+```
+/sdcard/Android/data/ru.azik.mytvlauncher/files/wallpapers/
+```
+
+- Поддерживаются `png`, `jpg`, `jpeg`, `webp`, `bmp`.
+- При каждом старте и каждом возврате на рабочий стол выбирается **случайная** картинка,
+  предыдущая не повторяется.
+- Поверх фото всегда рисуется тёмный градиент (scrim), поэтому иконки и часы читаются
+  на любом изображении.
+- Если папка пуста — используется градиент с сеткой из кода.
+
+Залить картинки с компьютера:
 
 ```bash
 adb connect 192.168.1.121:41503
-adb push wallpaper.png /sdcard/Android/data/ru.azik.mytvlauncher/files/wallpaper.png
+adb push "D:\Pictures\tv\*.jpg" /sdcard/Android/data/ru.azik.mytvlauncher/files/wallpapers/
 adb shell am force-stop ru.azik.mytvlauncher
-adb shell am start -n ru.azik.mytvlauncher/.MainActivity
 ```
-
-Поддерживаются `wallpaper.png`, `wallpaper.jpg`, `wallpaper.webp`. Пока файла нет,
-рисуется градиент из кода (`WallpaperLayer` в `ui/HomeScreen.kt`).
 
 ## Виртуальный курсор для VAR.TV (TouchBridge)
 
@@ -84,10 +100,6 @@ Debug-сборка подписывается постоянным ключом 
 пароль `mytv123`), поэтому новые APK ставятся поверх старых без «signatures do not match».
 Ключ закоммичен осознанно: репозиторий личный, а обновления идут через CI.
 
-Если понадобится сменить ключ: удалите старый APK с приставки
-(`adb uninstall ru.azik.mytvlauncher`), обновите `signingConfigs` в `app/build.gradle.kts`
-под новый keystore и соберите заново.
-
 ## Установка на приставку
 
 ```bash
@@ -97,21 +109,24 @@ adb install -r app-debug.apk
 
 После установки нажмите **Home** — Android предложит выбрать лаунчер. Выберите
 `MyTV Launcher` и «Всегда». Вернуть стоковый: **Настройки → Приложения → MyTV Launcher →
-Домашний экран → снять выбор**, либо `adb shell pm clear-package ru.azik.mytvlauncher`.
+Домашний экран → снять выбор**.
 
 ## Структура
 
 ```
 app/src/main/java/ru/azik/mytvlauncher/
-├── MainActivity.kt          # вход, fullscreen, Compose-контент
-├── data/AppRepository.kt    # список 7 приложений, иконки, installed-флаг
-├── data/WallpaperProvider.kt# загрузка wallpaper.* из filesDir
+├── MainActivity.kt              # вход, fullscreen, Compose-контент
+├── data/AppRepository.kt        # список 6 приложений, иконки, installed-флаг, кэш иконок
+├── data/WallpaperProvider.kt    # случайные обои из files/wallpapers/
+├── data/WeatherProvider.kt      # Open-Meteo + кэш в SharedPreferences
+├── data/NetworkStatus.kt        # Wi-Fi / LAN / мобильная сеть
+├── data/SystemActions.kt        # «Все приложения» и голосовой поиск
 ├── touch/TouchBridgeService.kt  # служба доступности: курсор + dispatchGesture
 ├── touch/TouchBridgeSettings.kt # состояние курсора и проверка службы
-├── ui/HomeScreen.kt         # часы, дата, сетка, фон, фокус-анимация, диалог VAR.TV
-└── ui/theme/Theme.kt        # тёмная палитра Material3
+├── ui/HomeScreen.kt             # часы, погода, сетка, фон, фокус, диалог VAR.TV
+└── ui/theme/Theme.kt            # тёмная палитра Material3
 app/src/main/res/xml/touch_bridge_service.xml  # конфиг службы доступности
-app/keystore.jks             # постоянный ключ подписи (PKCS12, mytv/mytv123)
+app/keystore.jks                 # постоянный ключ подписи (PKCS12, mytv/mytv123)
 ```
 
 ## Ограничения
@@ -119,9 +134,10 @@ app/keystore.jks             # постоянный ключ подписи (PKC
 - `minSdk 23`, `targetSdk 30` — под Android 11 приставки.
 - **Package visibility (Android 11)**: пакеты плиток обязаны быть объявлены в `<queries>`
   манифеста, иначе `getLaunchIntentForPackage()` вернёт `null` и плитка будет серой.
-  Добавляя новый тайл, не забудьте про `<queries>`.
-- Подпись постоянная: `app/keystore.jks` (PKCS12, `mytv`/`mytv123`), см. «Подпись» выше.
+  Добавляя новый плитку, не забудьте про `<queries>`.
+- На приставке нет обработчика `ACTION_ALL_APPS`, поэтому «Все приложения» открывает
+  системный экран «Приложения» через `Settings.ACTION_APPLICATION_SETTINGS`.
 - TouchBridge перехватывает D-pad только когда курсор включён; при выходе на рабочий стол
   лаунчер его выключает.
-- Плитки Seena/Alpac заранее заведены как заглушки; когда появятся реальные APK —
-  достаточно поправить пакеты в `AppRepository.TARGETS`.
+- Погода и голосовой поиск требуют интернета; при сбитых часах приставки HTTPS может
+  не проходить — погода останется из кэша.

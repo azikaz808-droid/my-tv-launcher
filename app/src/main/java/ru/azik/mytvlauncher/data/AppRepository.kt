@@ -31,6 +31,7 @@ data class AppTarget(
 class AppRepository(private val context: Context) {
 
     private val packageManager: PackageManager get() = context.packageManager
+    private val iconCache = mutableMapOf<String, ImageBitmap?>()
 
     fun resolveAll(): List<AppEntry> = TARGETS.map(::resolve)
 
@@ -55,13 +56,15 @@ class AppRepository(private val context: Context) {
         )
     }
 
-    private fun loadIcon(pkg: String): ImageBitmap? = runCatching {
-        packageManager.getApplicationIcon(pkg)
-            .toBitmap(width = 144, height = 144)
-            .asImageBitmap()
-    }.onFailure {
-        Log.w(TAG, "не удалось получить иконку $pkg", it)
-    }.getOrNull()
+    private fun loadIcon(pkg: String): ImageBitmap? = iconCache.getOrPut(pkg) {
+        runCatching {
+            packageManager.getApplicationIcon(pkg)
+                .toBitmap(width = 144, height = 144)
+                .asImageBitmap()
+        }.onFailure {
+            Log.w(TAG, "не удалось получить иконку $pkg", it)
+        }.getOrNull()
+    }
 
     companion object {
         private const val TAG = "AppRepository"
@@ -74,7 +77,6 @@ class AppRepository(private val context: Context) {
             AppTarget("Televizo", "com.ottplay.ottplay", listOf("com.ottplay.ottplay.premium")),
             AppTarget("Seena", "com.seena.app", listOf("com.seena.tv")),
             AppTarget("Alpac", "cc.alcopa.tv", listOf("com.alpac.tv")),
-            AppTarget("DDD Player", "top.rootu.dddplayer"),
             AppTarget("File Manager+", "com.alphainventor.filemanager"),
             AppTarget("VAR.TV", VAR_TV)
         )
