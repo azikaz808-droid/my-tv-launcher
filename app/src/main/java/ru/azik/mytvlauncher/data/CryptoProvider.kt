@@ -71,8 +71,8 @@ object CryptoProvider {
         return runCatching { parse(json, at) }.getOrNull()
     }
 
-    fun isStale(snapshot: CryptoSnapshot): Boolean =
-        System.currentTimeMillis() - snapshot.fetchedAt > TTL_MS
+    fun isStale(snapshot: CryptoSnapshot?): Boolean =
+        snapshot == null || System.currentTimeMillis() - snapshot.fetchedAt > TTL_MS
 
     suspend fun fetch(context: Context): CryptoSnapshot? = withContext(Dispatchers.IO) {
         val raw = runCatching { httpGet(ENDPOINT) }.getOrNull() ?: return@withContext null
