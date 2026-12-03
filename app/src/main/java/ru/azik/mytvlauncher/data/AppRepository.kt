@@ -64,17 +64,18 @@ class AppRepository(private val context: Context) {
     /** Все запускаемые приложения (для сетки «Все приложения»). */
     fun allApps(): List<AppEntry> {
         val result = LinkedHashMap<String, AppEntry>()
-        val queries = listOf(
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER),
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
+        val categories = listOf(
+            Intent.CATEGORY_LEANBACK_LAUNCHER,
+            Intent.CATEGORY_LAUNCHER,
         )
-        for (query in queries) {
+        for (category in categories) {
+            val query = Intent(Intent.ACTION_MAIN).addCategory(category)
             for (info in pm.queryIntentActivities(query, 0)) {
                 val pkg = info.activityInfo.packageName
                 if (pkg == context.packageName) continue
                 if (result.containsKey(pkg)) continue
                 val intent = Intent(Intent.ACTION_MAIN)
-                    .addCategory(info.filter?.categories?.firstOrNull() ?: Intent.CATEGORY_LAUNCHER)
+                    .addCategory(category)
                     .setClassName(pkg, info.activityInfo.name)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 result[pkg] = AppEntry(
