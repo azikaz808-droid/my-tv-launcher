@@ -39,13 +39,16 @@ object CryptoProvider {
     private const val TTL_MS = 10 * 60 * 1000L
 
     private const val IDS =
-        "bitcoin,ethereum,vechain,ether-fi,ethena,vethor-token,dogecoin,monero"
+        "bitcoin,ethereum,vechain,ether-fi,ethena,vethor-token,dogecoin,monero,cardano,ripple,the-open-network,hyperliquid,solana,pax-gold,pepe,litecoin,binancecoin"
     private const val ENDPOINT =
         "https://api.coingecko.com/api/v3/coins/markets" +
             "?vs_currency=usd&ids=$IDS&order=market_cap_desc" +
             "&sparkline=true&price_change_percentage=24h"
 
-    private val ORDER = listOf("BTC", "ETH", "VET", "ETHFI", "ENA", "VTHO", "DOGE", "XMR")
+    private val ORDER = listOf(
+        "BTC", "ETH", "VET", "ETHFI", "ENA", "VTHO", "DOGE", "XMR",
+        "ADA", "XRP", "TON", "HYPE", "SOL", "PAXG", "PEPE", "LTC", "BNB",
+    )
     private val NAMES = mapOf(
         "BTC" to "Bitcoin",
         "ETH" to "Ethereum",
@@ -55,11 +58,23 @@ object CryptoProvider {
         "VTHO" to "VeThor Token",
         "DOGE" to "Dogecoin",
         "XMR" to "Monero",
+        "ADA" to "Cardano",
+        "XRP" to "XRP",
+        "TON" to "Toncoin (GRAM)",
+        "HYPE" to "Hyperliquid",
+        "SOL" to "Solana",
+        "PAXG" to "PAX Gold",
+        "PEPE" to "Pepe",
+        "LTC" to "Litecoin",
+        "BNB" to "BNB",
     )
     private val BADGES = mapOf("VTHO" to "USDT", "DOGE" to "USDT", "XMR" to "USDT")
 
-    fun displayName(symbol: String): String =
-        if (symbol in BADGES) "$symbol/USDT" else symbol
+    fun displayName(symbol: String): String = when {
+        symbol == "TON" -> "GRAM"
+        symbol in BADGES -> "$symbol/USDT"
+        else -> symbol
+    }
 
     fun subtitle(symbol: String): String = NAMES[symbol] ?: symbol
 

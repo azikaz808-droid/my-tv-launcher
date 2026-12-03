@@ -34,6 +34,7 @@ class RemoteServer(
     private val onSwipe: ((Int, Int) -> Boolean)? = null,
     private val onVoice: ((String, String?) -> String?)? = null,
     private val onBack: (() -> Boolean)? = null,
+    private val onDiag: (() -> String)? = null,
 ) {
     @Volatile
     private var running = false
@@ -152,7 +153,7 @@ class RemoteServer(
                 val dy = queryParam(path, "dy")?.toIntOrNull() ?: 0
                 val handlerFn = onCursor
                 if (handlerFn == null) {
-                    errorJson("курсор не включён")
+                    errorJson("курсор не включён: " + (onDiag?.invoke() ?: ""))
                 } else {
                     handlerFn(dx, dy)
                     okJson()
@@ -163,7 +164,12 @@ class RemoteServer(
                 val dx = queryParam(path, "dx")?.toIntOrNull() ?: 0
                 val dy = queryParam(path, "dy")?.toIntOrNull() ?: 0
                 val handlerFn = onSwipe
-                if (handlerFn != null && handlerFn(dx, dy)) okJson() else errorJson("курсор не включён")
+                if (handlerFn != null && handlerFn(dx, dy)) okJson() else errorJson("курсор не включён: " + (onDiag?.invoke() ?: ""))
+            }
+
+            uri.startsWith("/diag") -> {
+                val text = onDiag?.invoke() ?: "{\"ready\":false}"
+                Triple("200 OK", text, "application/json")
             }
 
             uri.startsWith("/tap") -> {
@@ -174,7 +180,7 @@ class RemoteServer(
                 } else {
                     onTapCenter?.invoke() == true
                 }
-                if (done) okJson() else errorJson("курсор не включён")
+                if (done) okJson() else errorJson("курсор не включён: " + (onDiag?.invoke() ?: ""))
             }
 
             uri.startsWith("/voice") -> {

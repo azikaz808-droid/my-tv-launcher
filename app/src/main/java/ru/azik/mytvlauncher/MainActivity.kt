@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
             onSwipe = { dx, dy -> RemoteInputService.instance?.swipe(dx, dy) == true },
             onBack = { RemoteInputService.instance?.back() == true },
             onVoice = { query, target -> dispatchVoice(query, target) },
+            onDiag = { RemoteInputService.diag() },
         ).also { it.start() }
         // Ссылку показываем сразу: сервер стартует и готов принимать запросы,
         // а localIp() доступен и без ожидания флага isRunning.

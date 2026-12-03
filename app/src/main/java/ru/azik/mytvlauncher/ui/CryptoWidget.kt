@@ -93,30 +93,30 @@ fun CryptoWidget(snapshot: CryptoSnapshot?, modifier: Modifier = Modifier) {
                 Text("нет данных", color = Muted, fontSize = 12.sp)
                 return@Column
             }
-            if (snapshot != null && snapshot.vthoPerVet > 0.0) {
-                val ratioChange = changeFromSpark(snapshot.vthoPerVetSpark, 24)
-                CoinRow(
-                    symbol = "VTHO",
-                    name = "VeThor / VeChain",
-                    display = "VTHO/VET",
-                    price = CryptoProvider.formatRatio(snapshot.vthoPerVet),
-                    change = ratioChange,
-                    spark = snapshot.vthoPerVetSpark,
-                    badge = "VET",
-                    iconUrl = null,
-                )
-            }
-            for (quote in quotes) {
-                CoinRow(
-                    symbol = quote.symbol,
-                    name = quote.name,
-                    display = CryptoProvider.displayName(quote.symbol),
-                    price = CryptoProvider.formatPrice(quote.usd),
-                    change = quote.change24,
-                    spark = quote.spark,
-                    badge = quote.badge,
-                    iconUrl = quote.iconUrl,
-                )
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.weight(1f)) {
+                    if (snapshot != null && snapshot.vthoPerVet > 0.0) {
+                        val ratioChange = changeFromSpark(snapshot.vthoPerVetSpark, 24)
+                        CoinRow(
+                            symbol = "VTHO",
+                            name = "VeThor / VeChain",
+                            display = "VTHO/VET",
+                            price = CryptoProvider.formatRatio(snapshot.vthoPerVet),
+                            change = ratioChange,
+                            spark = snapshot.vthoPerVetSpark,
+                            badge = "VET",
+                            iconUrl = null,
+                        )
+                    }
+                    for (quote in quotes.take(8)) {
+                        QuoteRow(quote)
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    for (quote in quotes.drop(8)) {
+                        QuoteRow(quote)
+                    }
+                }
             }
             Spacer(Modifier.weight(1f))
             Row(modifier = Modifier.fillMaxWidth()) {
@@ -126,6 +126,20 @@ fun CryptoWidget(snapshot: CryptoSnapshot?, modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+@Composable
+private fun QuoteRow(quote: CoinQuote) {
+    CoinRow(
+        symbol = quote.symbol,
+        name = quote.name,
+        display = CryptoProvider.displayName(quote.symbol),
+        price = CryptoProvider.formatPrice(quote.usd),
+        change = quote.change24,
+        spark = quote.spark,
+        badge = quote.badge,
+        iconUrl = quote.iconUrl,
+    )
 }
 
 @Composable
@@ -142,7 +156,7 @@ private fun CoinRow(
     val positive = change >= 0.0
     val color = if (positive) Up else Down
     Row(
-        modifier = Modifier.fillMaxWidth().height(34.dp),
+        modifier = Modifier.fillMaxWidth().height(33.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CoinAvatar(symbol, iconUrl, badge)
@@ -277,7 +291,7 @@ private fun DrawScope.drawSparkline(raw: List<Float>, color: Color) {
     drawPath(
         path = fill,
         brush = Brush.verticalGradient(
-            colors = listOf(color.copy(alpha = 0.28f), Color.Transparent),
+            colors = listOf(color.copy(alpha = 0.15f), Color.Transparent),
             startY = 0f,
             endY = h,
         ),

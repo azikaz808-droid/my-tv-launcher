@@ -9,21 +9,30 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.DisplayMetrics
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Служба доступности для Web Remote: рисует «курсор» поверх экрана и делает
  * тапы/свайпы через dispatchGesture (это разрешено без root).
  *
- * Нужна потому, что `input keyevent` из приложения работает только в своём окне:
- * чтобы нажимать кнопки в чужих приложениях, мы эмулируем касание по координатам.
+ * Все операции с окном и жестами выполняются в главном потоке: сервер пульта
+ * обрабатывает HTTP-запросы в отдельных потоках, а WindowManager и
+ * AccessibilityService требуют UI-thread. Именно из-за этого раньше курсор
+ * не двигался, а тапы молча «проглатывались».
  */
 class RemoteInputService : AccessibilityService() {
 
+    private val main = Handler(Looper.getMainLooper())
     private var windowManager: WindowManager? = null
     private var pointer: PointerView? = null
     private var params: WindowManager.LayoutParams? = null
@@ -31,25 +40,58 @@ class RemoteInputService : AccessibilityService() {
     private var cursorY = 0f
     private var screenW = 1920f
     private var screenH = 1080f
+    private var attached = false
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        val metrics = DisplayMetrics()
-        val manager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        @Suppress("DEPRECATION")
-        manager.defaultDisplay.getRealMetrics(metrics)
-        screenW = metrics.widthPixels.toFloat()
-        screenH = metrics.heightPixels.toFloat()
-        cursorX = screenW / 2f
-        cursorY = screenH / 2f
-        windowManager = manager
-        instance = this
-        attachPointer()
-        move(0, 0)
+        try {
+            val metrics = DisplayMetrics()
+            val manager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            @Suppress("DEPRECATION")
+            manager.defaultDisplay.getRealMetrics(metrics)
+            screenW = metrics.widthPixels.toFloat()
+            screenH = metrics.heightPixels.toFloat()
+            cursorX = screenW / 2f
+            cursorY = screenH / 2f
+            windowManager = manager
+            instance = this
+            lastError = ""
+            ready = true
+            attachPointer()
+            move(0, 0)
+            Log.i(TAG, "connected ${screenW.toInt()}x${screenH.toInt()}")
+        } catch (t: Throwable) {
+            lastError = "connect: ${t.javaClass.simpleName}: ${t.message}"
+            Log.e(TAG, "onServiceConnected failed", t)
+        }
+    }
+
+    override fun onDestroy() {
+        instance = null
+        ready = false
+        runCatching { pointer?.let { windowManager?.removeView(it) } }
+        pointer = null
+        params = null
+        attached = false
+        super.onDestroy()
+    }
+
+    /** Выполнить блок в главном потоке и (опционально) дождаться результата. */
+    private fun <T> onMain(wait: Boolean = false, block: () -> T): T? {
+        if (Looper.myLooper() == Looper.getMainLooper()) return block()
+        var result: T? = null
+        val latch = CountDownLatch(1)
+        main.post {
+            runCatching { result = block() }
+                .onFailure { lastError = "main: ${it.javaClass.simpleName}: ${it.message}" }
+            latch.countDown()
+        }
+        if (wait) latch.await(1500, TimeUnit.MILLISECONDS)
+        return result
     }
 
     private fun attachPointer() {
-        if (pointer != null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        if (attached || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val size = (44 * resources.displayMetrics.density).toInt()
         val view = PointerView(this)
         val layout = WindowManager.LayoutParams(
@@ -65,17 +107,23 @@ class RemoteInputService : AccessibilityService() {
             windowManager?.addView(view, layout)
             pointer = view
             params = layout
+            attached = true
+        }.onFailure {
+            lastError = "addView: ${it.javaClass.simpleName}: ${it.message}"
+            Log.e(TAG, "addView failed", it)
         }
     }
 
     /** Движение курсора на dx/dy «шагов» (обычно по одному нажатию). */
     fun move(dx: Int, dy: Int) {
-        attachPointer()
-        val step = 46f
-        cursorX = (cursorX + dx * step).coerceIn(0f, screenW)
-        cursorY = (cursorY + dy * step).coerceIn(0f, screenH)
-        pointer?.visibility = View.VISIBLE
-        updatePosition()
+        onMain {
+            attachPointer()
+            val step = 46f
+            cursorX = (cursorX + dx * step).coerceIn(0f, screenW)
+            cursorY = (cursorY + dy * step).coerceIn(0f, screenH)
+            pointer?.visibility = View.VISIBLE
+            updatePosition()
+        }
     }
 
     private fun updatePosition() {
@@ -84,6 +132,12 @@ class RemoteInputService : AccessibilityService() {
         layout.x = (cursorX - half).toInt()
         layout.y = (cursorY - half).toInt()
         runCatching { windowManager?.updateViewLayout(pointer, layout) }
+            .onFailure {
+                lastError = "update: ${it.javaClass.simpleName}: ${it.message}"
+                attached = false
+                pointer = null
+                params = null
+            }
         pointer?.invalidate()
     }
 
@@ -91,45 +145,68 @@ class RemoteInputService : AccessibilityService() {
     fun tapCenter(): Boolean = tapAt(cursorX, cursorY)
 
     fun tapAt(x: Float, y: Float): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
-        val path = Path().apply {
-            moveTo(x, y)
-            lineTo(x + 1f, y + 1f)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+            lastError = "API < 24"
+            return false
         }
-        val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 60))
-            .build()
-        return runCatching { dispatchGesture(gesture, null, null) }.isSuccess
+        return onMain(wait = true) {
+            val path = Path().apply {
+                moveTo(x, y)
+                lineTo(x + 1f, y + 1f)
+            }
+            val gesture = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0, 70))
+                .build()
+            val delivered = runCatching { dispatchGesture(gesture, null, null) }
+                .onFailure {
+                    lastError = "dispatch: ${it.javaClass.simpleName}: ${it.message}"
+                }
+                .getOrDefault(false)
+            gestures.set(gestures.get() + 1)
+            if (!delivered) lastError = lastError.ifEmpty { "dispatchGesture=false" }
+            delivered
+        } ?: false
     }
 
     /** Свайп от курсора — листание в списках. */
     fun swipe(dx: Int, dy: Int): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
-        val step = 240f
-        val toX = (cursorX + dx * step).coerceIn(0f, screenW)
-        val toY = (cursorY + dy * step).coerceIn(0f, screenH)
-        val path = Path().apply {
-            moveTo(cursorX, cursorY)
-            lineTo(toX, toY)
-        }
-        val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 260))
-            .build()
-        return runCatching { dispatchGesture(gesture, null, null) }.isSuccess
+        return onMain(wait = true) {
+            val step = 240f
+            val toX = (cursorX + dx * step).coerceIn(0f, screenW)
+            val toY = (cursorY + dy * step).coerceIn(0f, screenH)
+            val path = Path().apply {
+                moveTo(cursorX, cursorY)
+                lineTo(toX, toY)
+            }
+            val gesture = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0, 280))
+                .build()
+            val delivered = runCatching { dispatchGesture(gesture, null, null) }
+                .onFailure {
+                    lastError = "swipe: ${it.javaClass.simpleName}: ${it.message}"
+                }
+                .getOrDefault(false)
+            if (!delivered) lastError = lastError.ifEmpty { "swipe=false" }
+            delivered
+        } ?: false
     }
 
     fun back(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
 
+    private fun diagText(): String = buildString {
+        append("{")
+        append("\"ready\":").append(ready)
+        append(",\"attached\":").append(attached)
+        append(",\"cursor\":[").append(cursorX.toInt()).append(",").append(cursorY.toInt()).append("]")
+        append(",\"gestures\":").append(gestures.get())
+        append(",\"error\":\"").append(lastError.replace("\"", "'")).append("\"")
+        append("}")
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
 
     override fun onInterrupt() = Unit
-
-    override fun onDestroy() {
-        instance = null
-        runCatching { windowManager?.removeView(pointer) }
-        pointer = null
-        super.onDestroy()
-    }
 
     private inner class PointerView(context: Context) : View(context) {
         private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -150,23 +227,32 @@ class RemoteInputService : AccessibilityService() {
         }
 
         override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
             val cx = width / 2f
             val cy = height / 2f
-            val radius = minOf(cx, cy) - shadow.strokeWidth / 2f - 2f
-            canvas.drawCircle(cx, cy, radius, shadow)
-            canvas.drawCircle(cx, cy, radius, ring)
-            canvas.drawCircle(cx, cy, resources.displayMetrics.density * 2.2f, dot)
-            val tick = resources.displayMetrics.density * 5f
-            canvas.drawLine(cx - radius - tick, cy, cx - radius + tick, cy, cross)
-            canvas.drawLine(cx + radius - tick, cy, cx + radius + tick, cy, cross)
-            canvas.drawLine(cx, cy - radius - tick, cx, cy - radius + tick, cross)
-            canvas.drawLine(cx, cy + radius - tick, cx, cy + radius + tick, cross)
+            val r = minOf(width, height) / 2f - 4f
+            canvas.drawCircle(cx, cy, r, shadow)
+            canvas.drawCircle(cx, cy, r, ring)
+            canvas.drawCircle(cx, cy, r * 0.22f, dot)
+            canvas.drawLine(cx - r * 0.42f, cy, cx + r * 0.42f, cy, cross)
+            canvas.drawLine(cx, cy - r * 0.42f, cx, cy + r * 0.42f, cross)
         }
     }
 
     companion object {
+        private const val TAG = "RemoteInputService"
+
         @Volatile
         var instance: RemoteInputService? = null
-            private set
+
+        @Volatile
+        var ready: Boolean = false
+
+        @Volatile
+        var lastError: String = ""
+
+        private val gestures = AtomicInteger(0)
+
+        fun diag(): String = instance?.diagText() ?: "{\"ready\":false}"
     }
 }
