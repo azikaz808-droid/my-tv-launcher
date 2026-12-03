@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Погода (Open-Meteo) и индикатор сети. -->
+    <!-- Погода (Open-Meteo), крипта (CoinGecko) и виджет сети. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Голосовой поиск: запись с микрофона через SpeechRecognizer. -->
@@ -28,8 +28,9 @@
         <package android:name="com.seena.tv" />
         <package android:name="cc.alcopa.tv" />
         <package android:name="com.alpac.tv" />
+        <package android:name="me.zhanghai.android.files" />
         <package android:name="com.alphainventor.filemanager" />
-        <package android:name="com.varmatch.sports" />
+        <package android:name="com.droidlogic.miracast" />
         <package android:name="com.google.android.katniss" />
 
         <!-- Голос: проверка, есть ли локальное распознавание речи. -->
@@ -71,23 +72,5 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
-
-        <!--
-            Виртуальный курсор для тач-приложений (VAR.TV): служба доступности рисует
-            курсор поверх экрана, D-pad двигает его, OK отправляет тап через dispatchGesture.
-            Включается из лаунчера только на время запуска VAR.TV.
-        -->
-        <service
-            android:name=".touch.TouchBridgeService"
-            android:exported="true"
-            android:label="@string/touch_bridge_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/touch_bridge_service" />
-        </service>
     </application>
 </manifest>

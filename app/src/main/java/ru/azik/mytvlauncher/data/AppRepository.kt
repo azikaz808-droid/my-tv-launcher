@@ -3,82 +3,107 @@ package ru.azik.mytvlauncher.data
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.util.Log
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 
-/**
- * Одна плитка на главном экране.
- *
- * @param installed false — приложение не найдено на устройстве: плитка серая и неактивная,
- *                  но остаётся в сетке, чтобы состав экрана был предсказуемым.
- */
 data class AppEntry(
     val title: String,
     val packageName: String?,
     val icon: ImageBitmap?,
     val launchIntent: Intent?,
-    val installed: Boolean
+    val installed: Boolean,
 )
 
 data class AppTarget(
     val title: String,
-    val packageName: String,
-    val fallbackPackages: List<String> = emptyList()
+    val packages: List<String>,
 )
 
 class AppRepository(private val context: Context) {
+    private val pm: PackageManager = context.packageManager
+    private val iconCache = HashMap<String, ImageBitmap?>()
 
-    private val packageManager: PackageManager get() = context.packageManager
-    private val iconCache = mutableMapOf<String, ImageBitmap?>()
-
-    fun resolveAll(): List<AppEntry> = TARGETS.map(::resolve)
+    fun resolveAll(): List<AppEntry> = TARGETS.map { target -> resolve(target) }
 
     private fun resolve(target: AppTarget): AppEntry {
-        for (pkg in listOf(target.packageName) + target.fallbackPackages) {
-            val intent = packageManager.getLaunchIntentForPackage(pkg) ?: continue
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            return AppEntry(
-                title = target.title,
-                packageName = pkg,
-                icon = loadIcon(pkg),
-                launchIntent = intent,
-                installed = true
-            )
+        for (pkg in target.packages) {
+            val intent = pm.getLeanbackLaunchIntentForPackage(pkg)
+                ?: pm.getLaunchIntentForPackage(pkg)
+            if (intent != null) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                return AppEntry(target.title, pkg, loadIcon(pkg), intent, true)
+            }
         }
-        return AppEntry(
-            title = target.title,
-            packageName = target.packageName,
-            icon = null,
-            launchIntent = null,
-            installed = false
-        )
+        return AppEntry(target.title, null, null, null, false)
     }
 
-    private fun loadIcon(pkg: String): ImageBitmap? = iconCache.getOrPut(pkg) {
-        runCatching {
-            packageManager.getApplicationIcon(pkg)
-                .toBitmap(width = 144, height = 144)
-                .asImageBitmap()
-        }.onFailure {
-            Log.w(TAG, "не удалось получить иконку $pkg", it)
-        }.getOrNull()
+    fun isInstalled(packageName: String): Boolean = try {
+        pm.getApplicationInfo(packageName, 0)
+        true
+    } catch (e: PackageManager.NameNotFoundException) {
+        false
+    }
+
+    fun launchIntent(packageName: String): Intent? {
+        val intent = pm.getLeanbackLaunchIntentForPackage(packageName)
+            ?: pm.getLaunchIntentForPackage(packageName)
+            ?: return null
+        return intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    fun loadIcon(pkg: String): ImageBitmap? = iconCache.getOrPut(pkg) {
+        try {
+            val drawable = pm.getApplicationIcon(pkg)
+            drawable.toBitmap(width = 192, height = 192).asImageBitmap()
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Все запускаемые приложения (для сетки «Все приложения»). */
+    fun allApps(): List<AppEntry> {
+        val result = LinkedHashMap<String, AppEntry>()
+        val queries = listOf(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER),
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
+        )
+        for (query in queries) {
+            for (info in pm.queryIntentActivities(query, 0)) {
+                val pkg = info.activityInfo.packageName
+                if (pkg == context.packageName) continue
+                if (result.containsKey(pkg)) continue
+                val intent = Intent(Intent.ACTION_MAIN)
+                    .addCategory(info.filter?.categories?.firstOrNull() ?: Intent.CATEGORY_LAUNCHER)
+                    .setClassName(pkg, info.activityInfo.name)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                result[pkg] = AppEntry(
+                    title = info.loadLabel(pm).toString(),
+                    packageName = pkg,
+                    icon = loadIcon(pkg),
+                    launchIntent = intent,
+                    installed = true,
+                )
+            }
+        }
+        return result.values.sortedBy { it.title.lowercase() }
     }
 
     companion object {
-        private const val TAG = "AppRepository"
+        const val SMARTTUBE = "org.smarttube.stable"
+        const val TELEVIZO = "com.ottplay.ottplay"
+        const val SEENA = "com.seena.app"
+        const val ALPAC = "cc.alcopa.tv"
+        const val FILE_MANAGER_MATERIAL = "me.zhanghai.android.files"
+        const val FILE_MANAGER_PLUS = "com.alphainventor.filemanager"
+        const val MIRACAST = "com.droidlogic.miracast"
 
-        /** Пакет VAR.TV: для него в лаунчере предлагается виртуальный курсор TouchBridge. */
-        const val VAR_TV = "com.varmatch.sports"
-
-        val TARGETS: List<AppTarget> = listOf(
-            AppTarget("SmartTube", "org.smarttube.stable", listOf("org.smarttube.beta")),
-            AppTarget("Televizo", "com.ottplay.ottplay", listOf("com.ottplay.ottplay.premium")),
-            AppTarget("Seena", "com.seena.app", listOf("com.seena.tv")),
-            AppTarget("Alpac", "cc.alcopa.tv", listOf("com.alpac.tv")),
-            AppTarget("File Manager+", "com.alphainventor.filemanager"),
-            AppTarget("VAR.TV", VAR_TV)
+        val TARGETS = listOf(
+            AppTarget("SmartTube", listOf(SMARTTUBE, "org.smarttube.beta")),
+            AppTarget("Televizo", listOf(TELEVIZO, "$TELEVIZO.premium")),
+            AppTarget("Seena", listOf(SEENA, "com.seena.tv")),
+            AppTarget("Alpac", listOf(ALPAC, "com.alpac.tv")),
+            AppTarget("Файлы", listOf(FILE_MANAGER_MATERIAL, FILE_MANAGER_PLUS)),
         )
     }
 }
