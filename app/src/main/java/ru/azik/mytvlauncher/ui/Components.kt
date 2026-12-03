@@ -208,10 +208,8 @@ fun AppTile(
                 art != null -> Image(
                     bitmap = art.image,
                     contentDescription = title,
-                    contentScale = ContentScale.FillHeight,
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .fillMaxHeight(),
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier.fillMaxSize(),
                 )
 
                 vector != null -> Icon(
@@ -254,28 +252,39 @@ fun AppTile(
 
 private class TileArt(val image: ImageBitmap, val background: Color)
 
-/** Рисует иконку приложения «во всю плитку»: слои adaptive icon без safe-zone, legacy — centerCrop. */
-private fun renderTileArt(context: Context, packageName: String, size: Int = 320): TileArt? {
+/** Рисует иконку приложения «во всю плитку»: фон adaptive-иконки на весь прямоугольник, логотип по центру. */
+private fun renderTileArt(
+    context: Context,
+    packageName: String,
+    width: Int = 640,
+    height: Int = 330,
+): TileArt? {
     val drawable = runCatching { context.packageManager.getApplicationIcon(packageName) }.getOrNull()
         ?: return null
-    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     if (drawable is AdaptiveIconDrawable) {
-        listOfNotNull(drawable.background, drawable.foreground).forEach { layer ->
-            layer.setBounds(0, 0, size, size)
+        drawable.background?.let { layer ->
+            layer.setBounds(0, 0, width, height)
+            layer.draw(canvas)
+        }
+        drawable.foreground?.let { layer ->
+            val side = height
+            val left = (width - side) / 2
+            layer.setBounds(left, 0, left + side, height)
             layer.draw(canvas)
         }
     } else {
-        val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: size
-        val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: size
-        val scale = maxOf(size.toFloat() / width, size.toFloat() / height)
-        val scaledWidth = (width * scale).toInt()
-        val scaledHeight = (height * scale).toInt()
+        val drawableWidth = drawable.intrinsicWidth.takeIf { it > 0 } ?: width
+        val drawableHeight = drawable.intrinsicHeight.takeIf { it > 0 } ?: height
+        val scale = maxOf(width.toFloat() / drawableWidth, height.toFloat() / drawableHeight)
+        val scaledWidth = (drawableWidth * scale).toInt()
+        val scaledHeight = (drawableHeight * scale).toInt()
         drawable.setBounds(
-            (size - scaledWidth) / 2,
-            (size - scaledHeight) / 2,
-            (size + scaledWidth) / 2,
-            (size + scaledHeight) / 2,
+            (width - scaledWidth) / 2,
+            (height - scaledHeight) / 2,
+            (width + scaledWidth) / 2,
+            (height + scaledHeight) / 2,
         )
         drawable.draw(canvas)
     }
@@ -284,11 +293,11 @@ private fun renderTileArt(context: Context, packageName: String, size: Int = 320
     var green = 0L
     var blue = 0L
     var count = 0
-    val step = maxOf(1, size / 32)
+    val step = maxOf(1, width / 32)
     var y = 0
-    while (y < size) {
+    while (y < height) {
         var x = 0
-        while (x < size) {
+        while (x < width) {
             val color = bitmap.getPixel(x, y)
             if (color ushr 24 > 160) {
                 red += (color shr 16) and 0xFF
