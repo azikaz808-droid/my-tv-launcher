@@ -17,6 +17,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -157,14 +158,21 @@ class RemoteInputService : AccessibilityService() {
             val gesture = GestureDescription.Builder()
                 .addStroke(GestureDescription.StrokeDescription(path, 0, 70))
                 .build()
-            val delivered = runCatching { dispatchGesture(gesture, null, null) }
-                .onFailure {
-                    lastError = "dispatch: ${it.javaClass.simpleName}: ${it.message}"
-                }
-                .getOrDefault(false)
-            gestures.set(gestures.get() + 1)
-            if (!delivered) lastError = lastError.ifEmpty { "dispatchGesture=false" }
-            delivered
+            if (clickNodeAt(x, y)) {
+                lastTapMethod = "node"
+                gestures.set(gestures.get() + 1)
+                true
+            } else {
+                val delivered = runCatching { dispatchGesture(gesture, null, null) }
+                    .onFailure {
+                        lastError = "dispatch: ${it.javaClass.simpleName}: ${it.message}"
+                    }
+                    .getOrDefault(false)
+                lastTapMethod = "gesture"
+                gestures.set(gestures.get() + 1)
+                if (!delivered) lastError = lastError.ifEmpty { "dispatchGesture=false" }
+                delivered
+            }
         } ?: false
     }
 
@@ -194,12 +202,41 @@ class RemoteInputService : AccessibilityService() {
 
     fun back(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
 
+    /** Клик по accessibility-узлу под точкой: работает там, где ROM игнорирует dispatchGesture. */
+    private fun clickNodeAt(x: Float, y: Float): Boolean {
+        val root0 = runCatching { rootInActiveWindow }.getOrNull() ?: return false
+        val nodes = ArrayList<AccessibilityNodeInfo>(64)
+        collect(root0, nodes, 0)
+        val px = x.toInt()
+        val py = y.toInt()
+        for (node in nodes) {
+            if (!node.isClickable) continue
+            val r = android.graphics.Rect()
+            node.getBoundsInScreen(r)
+            if (r.contains(px, py)) {
+                val ok = runCatching { node.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+                    .getOrDefault(false)
+                if (ok) return true
+            }
+        }
+        return false
+    }
+
+    private fun collect(node: AccessibilityNodeInfo?, out: MutableList<AccessibilityNodeInfo>, depth: Int) {
+        if (node == null || depth > 40 || out.size > 4000) return
+        out.add(node)
+        for (i in 0 until node.childCount) {
+            collect(node.getChild(i), out, depth + 1)
+        }
+    }
+
     private fun diagText(): String = buildString {
         append("{")
         append("\"ready\":").append(ready)
         append(",\"attached\":").append(attached)
         append(",\"cursor\":[").append(cursorX.toInt()).append(",").append(cursorY.toInt()).append("]")
         append(",\"gestures\":").append(gestures.get())
+        append(",\"method\":\"").append(lastTapMethod).append("\"")
         append(",\"error\":\"").append(lastError.replace("\"", "'")).append("\"")
         append("}")
     }
@@ -250,6 +287,9 @@ class RemoteInputService : AccessibilityService() {
 
         @Volatile
         var lastError: String = ""
+
+        @Volatile
+        var lastTapMethod: String = ""
 
         private val gestures = AtomicInteger(0)
 

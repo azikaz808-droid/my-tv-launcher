@@ -121,7 +121,8 @@ object CryptoProvider {
         val bySymbol = HashMap<String, JSONObject>()
         for (i in 0 until array.length()) {
             val obj = array.optJSONObject(i) ?: continue
-            val symbol = obj.optString("symbol").uppercase(Locale.US)
+            var symbol = obj.optString("symbol").uppercase(Locale.US)
+            if (symbol == "GRAM") symbol = "TON"
             if (symbol.isNotEmpty()) bySymbol[symbol] = obj
         }
         val quotes = ArrayList<CoinQuote>()
