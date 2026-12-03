@@ -78,9 +78,9 @@ fun WeatherWidget(info: WeatherInfo?, modifier: Modifier = Modifier) {
             Header(info, kind)
             Spacer(Modifier.height(2.dp))
             Hero(info)
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(14.dp))
             Days(info)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.weight(1f))
             Metrics(info)
         }
     }
@@ -332,18 +332,18 @@ private fun DrawScope.drawScene(kind: WeatherKind, drift: Float, fall: Float, pu
             val x = baseX + sway
             val r = 1.2f + hash(i, 4) * 1.9f
             val alpha = 0.35f + hash(i, 5) * 0.55f
-            drawLine(
-                color = Color.White.copy(alpha = alpha),
-                start = Offset(x - r, y),
-                end = Offset(x + r, y),
-                strokeWidth = 1.1f,
-            )
-            drawLine(
-                color = Color.White.copy(alpha = alpha),
-                start = Offset(x, y - r),
-                end = Offset(x, y + r),
-                strokeWidth = 1.1f,
-            )
+            // Шестилучевая снежинка: три отрезка через центр.
+            for (ray in 0 until 3) {
+                val angle = ray * PI.toFloat() / 3f
+                val dx = cos(angle) * r
+                val dy = sin(angle) * r
+                drawLine(
+                    color = Color.White.copy(alpha = alpha),
+                    start = Offset(x - dx, y - dy),
+                    end = Offset(x + dx, y + dy),
+                    strokeWidth = 1.0f,
+                )
+            }
         }
     }
     if (kind == WeatherKind.RAIN || kind == WeatherKind.THUNDER) {

@@ -151,6 +151,7 @@ private fun CoinRow(
                 text = display,
                 color = Color.White,
                 fontSize = 11.sp,
+                lineHeight = 12.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -159,6 +160,7 @@ private fun CoinRow(
                 text = name,
                 color = Muted,
                 fontSize = 8.sp,
+                lineHeight = 9.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -173,6 +175,7 @@ private fun CoinRow(
                 text = "$ $price",
                 color = Color.White,
                 fontSize = 11.sp,
+                lineHeight = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 textAlign = TextAlign.End,
@@ -181,6 +184,7 @@ private fun CoinRow(
                 text = (if (positive) "▲ " else "▼ ") + CryptoProvider.formatChange(change) + "%",
                 color = color,
                 fontSize = 9.sp,
+                lineHeight = 10.sp,
                 maxLines = 1,
                 textAlign = TextAlign.End,
             )
