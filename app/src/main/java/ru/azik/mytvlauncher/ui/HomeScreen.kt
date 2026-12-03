@@ -235,6 +235,14 @@ fun HomeScreen(
                 }
             }
 
+            // Без явного запроса фокуса Compose не отдаёт D-pad первой плитке.
+            LaunchedEffect(Unit) {
+                if (!showAllApps && !showSettings && !showVoiceMenu) {
+                    delay(350)
+                    runCatching { firstFocus.requestFocus() }
+                }
+            }
+
             Spacer(Modifier.height(28.dp))
             Text(
                 text = "OK — открыть   ·   ← → — выбор",

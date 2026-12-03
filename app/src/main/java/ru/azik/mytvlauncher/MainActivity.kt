@@ -31,10 +31,10 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         server = RemoteServer(this).also { it.start() }
-        val remoteUrl = if (server?.isRunning == true) {
-            "http://${RemoteServer.localIp()}:${RemoteServer.DEFAULT_PORT}"
-        } else {
-            null
+        // Ссылку показываем сразу: сервер стартует и готов принимать запросы,
+        // а localIp() доступен и без ожидания флага isRunning.
+        val remoteUrl = RemoteServer.localIp()?.let { ip ->
+            "http://$ip:${RemoteServer.DEFAULT_PORT}"
         }
 
         setContent {

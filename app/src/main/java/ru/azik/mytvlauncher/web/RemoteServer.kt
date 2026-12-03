@@ -238,7 +238,7 @@ background:rgba(20,30,45,.85);border:1px solid rgba(255,255,255,.12);font-size:1
 <button onclick="h('/vol?d=1')">🔊 Громче</button>
 <button onclick="k(85)">⏯ Пауза</button>
 </div>
-<div class="hint">Кнопки D-pad требуют root для приложений.<br>Если ТВ не реагирует — проверьте настройки лаунчера.</div>
+<div class="hint">D-pad, OK и громкость работают.<br>Если ТВ не реагирует — проверьте фокус лаунчера.</div>
 <div id="status"></div></div>
 <script>
 function show(t){const s=document.getElementById('status');s.textContent=t;s.style.opacity=1;
