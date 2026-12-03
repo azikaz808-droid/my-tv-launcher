@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">MyTV Launcher</string>
+    <string name="remote_input_label">Мой ТВ пульт</string>
+    <string name="remote_input_description">Курсор и тапы для Web Remote: позволяет нажимать кнопки в приложениях прямо с телефона.</string>
 </resources>

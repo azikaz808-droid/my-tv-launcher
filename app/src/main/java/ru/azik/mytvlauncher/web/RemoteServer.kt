@@ -17,14 +17,23 @@ import java.net.URLDecoder
 import java.util.concurrent.TimeUnit
 
 /**
- * Минимальный HTTP-сервер пульта без внешних зависимостей.
- * Управляет ТВ через `input keyevent` (нужен root для приложений; иначе отдаёт ошибку),
- * а Home/громкость умеет и без root.
+ * HTTP-пульт без внешних зависимостей.
+ *
+ * D-pad (`input keyevent`) без root работает только в окне самого лаунчера.
+ * Для остальных приложений страница предлагает «курсор»: служба доступности
+ * (RemoteInputService) двигает круг по экрану и делает тапы/свайпы.
+ * Голос: телефон распознаёт речь в браузере и присылает текст сюда.
  */
 class RemoteServer(
     private val context: Context,
     private val port: Int = DEFAULT_PORT,
     private val onKey: (Int) -> Boolean = { keyEvent(it) },
+    private val onTap: ((Float, Float) -> Boolean)? = null,
+    private val onTapCenter: (() -> Boolean)? = null,
+    private val onCursor: ((Int, Int) -> Unit)? = null,
+    private val onSwipe: ((Int, Int) -> Boolean)? = null,
+    private val onVoice: ((String, String?) -> String?)? = null,
+    private val onBack: (() -> Boolean)? = null,
 ) {
     @Volatile
     private var running = false
@@ -104,11 +113,60 @@ class RemoteServer(
         val uri = path.trimEnd('/')
         return when {
             uri.isEmpty() || uri == "/" -> Triple("200 OK", PAGE, "text/html")
+
+            uri.startsWith("/status") -> Triple(
+                "200 OK",
+                "{\"ok\":true,\"cursor\":${onTapCenter != null},\"keyMode\":\"launcher\"}",
+                "application/json",
+            )
+
             uri.startsWith("/key") -> {
                 val code = queryParam(path, "c")?.toIntOrNull()
                 if (code == null) errorJson("bad code")
-                else if (onKey(code)) okJson() else errorJson("key injection denied (no root)")
+                else if (onKey(code)) okJson() else errorJson("клавиши работают только в лаунчере")
             }
+
+            uri.startsWith("/cursor") -> {
+                val dx = queryParam(path, "dx")?.toIntOrNull() ?: 0
+                val dy = queryParam(path, "dy")?.toIntOrNull() ?: 0
+                val handlerFn = onCursor
+                if (handlerFn == null) {
+                    errorJson("курсор не включён")
+                } else {
+                    handlerFn(dx, dy)
+                    okJson()
+                }
+            }
+
+            uri.startsWith("/swipe") -> {
+                val dx = queryParam(path, "dx")?.toIntOrNull() ?: 0
+                val dy = queryParam(path, "dy")?.toIntOrNull() ?: 0
+                val handlerFn = onSwipe
+                if (handlerFn != null && handlerFn(dx, dy)) okJson() else errorJson("курсор не включён")
+            }
+
+            uri.startsWith("/tap") -> {
+                val x = queryParam(path, "x")?.toFloatOrNull()
+                val y = queryParam(path, "y")?.toFloatOrNull()
+                val done = if (x != null && y != null) {
+                    onTap?.invoke(x, y) == true
+                } else {
+                    onTapCenter?.invoke() == true
+                }
+                if (done) okJson() else errorJson("курсор не включён")
+            }
+
+            uri.startsWith("/voice") -> {
+                val query = queryParam(path, "q").orEmpty()
+                val target = queryParam(path, "t")
+                if (query.isBlank()) {
+                    errorJson("пустой запрос")
+                } else {
+                    val error = onVoice?.invoke(query, target)
+                    if (error == null) okJson() else errorJson(error)
+                }
+            }
+
             uri.startsWith("/home") -> {
                 handler.post {
                     val intent = Intent(Intent.ACTION_MAIN)
@@ -118,13 +176,18 @@ class RemoteServer(
                 }
                 okJson()
             }
-            uri.startsWith("/back") ->
-                if (onKey(4)) okJson() else errorJson("key injection denied (no root)")
+
+            uri.startsWith("/back") -> {
+                val handled = onBack?.invoke() == true
+                if (handled || onKey(4)) okJson() else errorJson("нет доступа к Back")
+            }
+
             uri.startsWith("/vol") -> {
                 val delta = queryParam(path, "d")?.toIntOrNull() ?: 0
                 adjustVolume(delta)
                 okJson()
             }
+
             else -> Triple("404 Not Found", "{\"ok\":false}", "application/json")
         }
     }
@@ -208,48 +271,88 @@ class RemoteServer(
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;min-height:100vh;font-family:-apple-system,SF Pro Display,Segoe UI,Roboto,sans-serif;
 background:radial-gradient(1200px 700px at 20% -10%,#1d3a5f 0%,#0a1018 55%,#05080d 100%);color:#f2f6ff;
-display:flex;align-items:center;justify-content:center;padding:24px}
+display:flex;align-items:center;justify-content:center;padding:20px}
 .app{width:100%;max-width:520px}
-h1{font-size:17px;font-weight:600;letter-spacing:.2px;margin:0 0 4px;opacity:.95}
-.sub{font-size:12px;opacity:.55;margin-bottom:20px}
-.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:14px}
+h1{font-size:17px;font-weight:600;margin:0 0 4px}
+.sub{font-size:12px;opacity:.55;margin-bottom:16px}
+h2{font-size:12px;letter-spacing:.8px;text-transform:uppercase;opacity:.5;margin:18px 0 8px}
 button{border:0;cursor:pointer;font:inherit;color:#eaf1ff;
 background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.06));
 border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
-border-radius:20px;height:76px;font-size:22px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.35);
+border-radius:18px;height:64px;font-size:20px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.35);
 transition:transform .08s ease,background .15s ease}
 button:active{transform:scale(.95);background:rgba(255,255,255,.22)}
-.wide{width:100%;height:64px;font-size:17px;margin-top:10px}
-.row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .sp{visibility:hidden}
-.ok{height:76px;font-size:19px}
-.hint{margin-top:18px;font-size:12px;line-height:1.5;opacity:.5;text-align:center}
-#status{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;padding:10px 18px;border-radius:16px;
-background:rgba(20,30,45,.85);border:1px solid rgba(255,255,255,.12);font-size:13px;opacity:0;transition:opacity .2s}
+.wide{width:100%;height:56px;font-size:16px;margin-top:10px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.cur{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.hint{margin-top:14px;font-size:12px;line-height:1.5;opacity:.5;text-align:center}
+.voice{display:flex;gap:10px;margin-top:8px}
+.voice input{flex:1;height:56px;border-radius:16px;border:1px solid rgba(255,255,255,.18);
+background:rgba(255,255,255,.08);color:#f2f6ff;font-size:16px;padding:0 14px;outline:none}
+select{height:56px;border-radius:16px;border:1px solid rgba(255,255,255,.18);background:#111a28;color:#f2f6ff;font-size:15px;padding:0 10px}
+#status{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;padding:10px 18px;border-radius:16px;
+background:rgba(20,30,45,.9);border:1px solid rgba(255,255,255,.12);font-size:13px;opacity:0;transition:opacity .2s}
 </style></head><body><div class="app">
 <h1>Мой ТВ бокс</h1><div class="sub">Пульт в браузере телефона</div>
+
+<h2>Навигация</h2>
 <div class="pad">
-<div></div><button onclick="k(19)">▲</button><div></div>
-<button onclick="k(21)">◀</button><button class="ok" onclick="k(23)">OK</button><button onclick="k(22)">▶</button>
-<div></div><button onclick="k(20)">▼</button><div></div>
+<div class="sp"></div><button onclick="k(19)">▲</button><div class="sp"></div>
+<button onclick="k(21)">◀</button><button onclick="k(23)">OK</button><button onclick="k(22)">▶</button>
+<div class="sp"></div><button onclick="k(20)">▼</button><div class="sp"></div>
 </div>
+<div class="hint">Стрелки/OK в приложениях без root не работают — используйте курсор ниже.</div>
+
+<h2>Курсор</h2>
+<div class="cur">
+<div class="sp"></div><button onclick="cur(0,-1)">▲</button><div class="sp"></div>
+<button onclick="cur(-1,0)">◀</button><button onclick="tap()">ТАП</button><button onclick="cur(1,0)">▶</button>
+<div class="sp"></div><button onclick="cur(0,1)">▼</button><div class="sp"></div>
+</div>
+<div class="row">
+<button onclick="sw(-1,0)">Свайп ◀</button><button onclick="sw(1,0)">Свайп ▶</button>
+</div>
+<div class="hint" id="curHint">Курсор: включите службу «Мой ТВ пульт» в Специальных возможностях.</div>
+
+<h2>Голос</h2>
+<div class="voice">
+<select id="t"><option value="smarttube">SmartTube</option><option value="seena">Seena</option><option value="alpac">Alpac</option></select>
+<input id="q" placeholder="Что найти?" />
+</div>
+<div class="row">
+<button onclick="mic()">🎙 Сказать</button><button onclick="send()">Искать</button>
+</div>
+<div class="hint">Микрофон работает в Chrome (речь распознаёт телефон), запрос уходит на ТВ.</div>
+
+<h2>Громкость и выход</h2>
 <button class="wide" onclick="h('/back')">◀ Назад</button>
 <button class="wide" onclick="h('/home')">⌂ Домой</button>
-<button class="wide" onclick="h('/vol?d=-1')">🔉 Тише</button>
-<button class="wide" onclick="h('/vol?d=1')">🔊 Громче</button>
 <div class="row">
-<button onclick="k(85)">⏯ Пауза</button>
-<button onclick="k(3)">⌂ Home</button>
+<button onclick="h('/vol?d=-1')">🔉 Тише</button><button onclick="h('/vol?d=1')">🔊 Громче</button>
 </div>
-<div class="hint">Стрелки и OK работают, когда активен лаунчер.<br>В iOS/Android-приложениях — нужен root (на этой приставке его нет для приложений).<br>Громкость и «Домой» работают всегда.</div>
+<div class="row">
+<button onclick="k(85)">⏯ Пауза</button><button onclick="k(3)">⌂ Home</button>
+</div>
 <div id="status"></div></div>
 <script>
 function show(t){const s=document.getElementById('status');s.textContent=t;s.style.opacity=1;
-clearTimeout(window._t);window._t=setTimeout(()=>s.style.opacity=0,1400);}
-async function k(c){const r=await fetch('/key?c='+c).then(x=>x.json()).catch(()=>({ok:false}));
-show(r.ok?'OK':'Нет доступа к кнопкам');}
-async function h(u){const r=await fetch(u).then(x=>x.json()).catch(()=>({ok:false}));
-show(r.ok?'OK':'Ошибка');}
+clearTimeout(window._t);window._t=setTimeout(()=>s.style.opacity=0,1600);}
+async function j(u){try{const r=await fetch(u);return await r.json()}catch(e){return{ok:false,error:'сеть'}}}
+async function k(c){const r=await j('/key?c='+c);show(r.ok?'OK':(r.error||'нет доступа'))}
+async function h(u){const r=await j(u);show(r.ok?'OK':(r.error||'ошибка'))}
+async function cur(dx,dy){const r=await j('/cursor?dx='+dx+'&dy='+dy);if(!r.ok)show(r.error||'курсор выключен')}
+async function tap(){const r=await j('/tap');show(r.ok?'Тап':'курсор выключен')}
+async function sw(dx,dy){const r=await j('/swipe?dx='+dx+'&dy='+dy);show(r.ok?'OK':'курсор выключен')}
+function send(){const q=document.getElementById('q').value.trim();if(!q){show('Пусто');return}
+ h('/voice?t='+document.getElementById('t').value+'&q='+encodeURIComponent(q))}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+function mic(){if(!SR){show('Браузер не умеет микрофон — введите текст');return}
+ const r=new SR();r.lang='ru-RU';r.interimResults=false;r.maxAlternatives=1;
+ r.onresult=e=>{const q=e.results[0][0].transcript;document.getElementById('q').value=q;send()};
+ r.onerror=e=>show('Микрофон: '+e.error);r.onstart=()=>show('Говорите…');r.start()}
+fetch('/status').then(r=>r.json()).then(s=>{if(!s.cursor)show('Включите службу пульта в Специальных возможностях')});
 </script></body></html>
 """
     }

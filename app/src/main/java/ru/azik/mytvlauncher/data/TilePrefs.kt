@@ -10,6 +10,7 @@ object TilePrefs {
     private const val PREFS = "launcher_tiles"
     private const val KEY_ORDER = "order"
     private const val KEY_HIDDEN = "hidden"
+    private const val KEY_EXTRA = "extra"
     private const val SEP = "|"
 
     fun keyOf(entry: AppEntry): String = entry.packageName ?: entry.title
@@ -35,6 +36,19 @@ object TilePrefs {
     fun saveHidden(context: Context, hidden: Set<String>) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_HIDDEN, hidden.joinToString(SEP))
+            .apply()
+    }
+
+    /** Пакеты, которые пользователь добавил в карусель вручную. */
+    fun loadExtra(context: Context): List<String> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_EXTRA, null) ?: return emptyList()
+        return raw.split(SEP).filter { it.isNotBlank() }
+    }
+
+    fun saveExtra(context: Context, packages: List<String>) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_EXTRA, packages.joinToString(SEP))
             .apply()
     }
 

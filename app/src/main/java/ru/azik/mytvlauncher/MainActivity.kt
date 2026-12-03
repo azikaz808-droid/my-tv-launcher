@@ -11,8 +11,11 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import ru.azik.mytvlauncher.data.AppEntry
+import ru.azik.mytvlauncher.remote.RemoteInputService
 import ru.azik.mytvlauncher.ui.HomeScreen
 import ru.azik.mytvlauncher.ui.theme.MyTvLauncherTheme
+import ru.azik.mytvlauncher.voice.SearchDispatcher
+import ru.azik.mytvlauncher.voice.SearchTarget
 import ru.azik.mytvlauncher.web.RemoteServer
 
 class MainActivity : ComponentActivity() {
@@ -30,7 +33,15 @@ class MainActivity : ComponentActivity() {
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        server = RemoteServer(this).also { it.start() }
+        server = RemoteServer(
+            context = this,
+            onTap = { x, y -> RemoteInputService.instance?.tapAt(x, y) == true },
+            onTapCenter = { RemoteInputService.instance?.tapCenter() == true },
+            onCursor = { dx, dy -> RemoteInputService.instance?.move(dx, dy) },
+            onSwipe = { dx, dy -> RemoteInputService.instance?.swipe(dx, dy) == true },
+            onBack = { RemoteInputService.instance?.back() == true },
+            onVoice = { query, target -> dispatchVoice(query, target) },
+        ).also { it.start() }
         // Ссылку показываем сразу: сервер стартует и готов принимать запросы,
         // а localIp() доступен и без ожидания флага isRunning.
         val remoteUrl = RemoteServer.localIp()?.let { ip ->
@@ -67,6 +78,19 @@ class MainActivity : ComponentActivity() {
         }
         runCatching { startActivity(intent) }
             .onFailure { toast("Не удалось открыть ${entry.title}") }
+    }
+
+    private fun dispatchVoice(query: String, targetKey: String?): String? {
+        val targets = SearchDispatcher.available(this)
+        if (targets.isEmpty()) return "Нет приложений для поиска"
+        val wanted = when (targetKey?.lowercase()) {
+            "seena" -> SearchTarget.SEENA
+            "alpac" -> SearchTarget.ALPAC
+            else -> SearchTarget.SMARTTUBE
+        }
+        val target = targets.firstOrNull { it == wanted } ?: targets.first()
+        runOnUiThread { SearchDispatcher.dispatch(this, target, query) }
+        return null
     }
 
     private fun openWifiSettings() {

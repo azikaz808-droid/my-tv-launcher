@@ -41,8 +41,12 @@ fun SettingsDialog(
     entries: List<AppEntry>,
     order: List<String>,
     hidden: Set<String>,
+    addable: List<AppEntry>,
+    extraKeys: List<String>,
     onOrderChange: (List<String>) -> Unit,
     onHiddenChange: (Set<String>) -> Unit,
+    onAddApp: (AppEntry) -> Unit,
+    onRemoveExtra: (String) -> Unit,
     onPrefsChange: (LauncherPrefs) -> Unit,
     onClose: () -> Unit,
     onToast: (String) -> Unit,
@@ -112,6 +116,24 @@ fun SettingsDialog(
                     fontSize = 12.sp,
                     modifier = Modifier.padding(top = 4.dp),
                 )
+                Spacer(Modifier.height(8.dp))
+                FocusPill(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }.onFailure { onToast("Специальные возможности недоступны") }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "Включить курсор пульта (Спец. возможности)",
+                        color = Color(0xFFE9EEF7),
+                        fontSize = 15.sp,
+                    )
+                }
 
                 Spacer(Modifier.height(20.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -141,8 +163,12 @@ fun SettingsDialog(
             entries = entries,
             order = order,
             hidden = hidden,
+            addable = addable,
+            extraKeys = extraKeys,
             onOrderChange = onOrderChange,
             onHiddenChange = onHiddenChange,
+            onAddApp = onAddApp,
+            onRemoveExtra = onRemoveExtra,
             onClose = { showTileEditor = false },
         )
     }

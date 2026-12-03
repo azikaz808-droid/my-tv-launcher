@@ -1,5 +1,6 @@
 package ru.azik.mytvlauncher.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,7 +38,8 @@ import ru.azik.mytvlauncher.data.AppEntry
 import ru.azik.mytvlauncher.data.TilePrefs
 
 /**
- * Редактор плиток: чекбокс — показывать, стрелки — порядок.
+ * Редактор плиток: чекбокс — показывать, стрелки — порядок,
+ * «Добавить приложение» — выбрать любое установленное приложение.
  * Изменения сразу пишутся в SharedPreferences через колбэки.
  */
 @Composable
@@ -45,15 +47,20 @@ fun TileEditorDialog(
     entries: List<AppEntry>,
     order: List<String>,
     hidden: Set<String>,
+    addable: List<AppEntry>,
+    extraKeys: List<String>,
     onOrderChange: (List<String>) -> Unit,
     onHiddenChange: (Set<String>) -> Unit,
+    onAddApp: (AppEntry) -> Unit,
+    onRemoveExtra: (String) -> Unit,
     onClose: () -> Unit,
 ) {
-    var keys by remember {
+    var keys by remember(entries, order) {
         mutableStateOf(TilePrefs.sortByOrder(entries, order).map { TilePrefs.keyOf(it) })
     }
     val byKey = entries.associateBy { TilePrefs.keyOf(it) }
     val firstFocus = remember { FocusRequester() }
+    var showPicker by remember { mutableStateOf(false) }
 
     Dialog(
         onDismissRequest = onClose,
@@ -63,7 +70,7 @@ fun TileEditorDialog(
             focused = true,
             tint = Color(0xF20A1220),
             modifier = Modifier
-                .width(660.dp)
+                .width(680.dp)
                 .clip(RoundedCornerShape(28.dp)),
         ) {
             Column(modifier = Modifier.padding(24.dp)) {
@@ -75,7 +82,7 @@ fun TileEditorDialog(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Галочка — показывать, стрелки — порядок в карусели.",
+                    text = "Галочка — показывать, стрелки — порядок. Список ниже — любые приложения.",
                     color = Color(0x99D7E1F5),
                     fontSize = 13.sp,
                 )
@@ -85,6 +92,7 @@ fun TileEditorDialog(
                     items(keys.size) { index ->
                         val key = keys[index]
                         val entry = byKey[key]
+                        val isExtra = key in extraKeys
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -116,7 +124,18 @@ fun TileEditorDialog(
                                     modifier = Modifier.padding(start = 8.dp),
                                 )
                             }
-                            Spacer(Modifier.width(10.dp))
+                            if (isExtra) {
+                                Spacer(Modifier.width(8.dp))
+                                FocusPill(
+                                    onClick = {
+                                        onRemoveExtra(key)
+                                        keys = keys - key
+                                    },
+                                    modifier = Modifier.size(46.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) { Text("✕", fontSize = 18.sp, color = Color(0xFFFF9A9A)) }
+                            }
+                            Spacer(Modifier.width(8.dp))
                             FocusPill(
                                 onClick = {
                                     if (index > 0) {
@@ -150,9 +169,85 @@ fun TileEditorDialog(
                 }
 
                 Spacer(Modifier.height(12.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    FocusPill(onClick = { showPicker = true }) {
+                        Text("➕ Добавить приложение", color = Color(0xFFE9EEF7), fontSize = 15.sp)
+                    }
+                    Spacer(Modifier.weight(1f))
                     FocusPill(onClick = onClose) {
                         Text("Готово", color = Color(0xFFE9EEF7), fontSize = 16.sp)
+                    }
+                }
+            }
+        }
+
+        if (showPicker) {
+            val available = addable.filter { TilePrefs.keyOf(it) !in keys }
+            Dialog(
+                onDismissRequest = { showPicker = false },
+                properties = DialogProperties(usePlatformDefaultWidth = false),
+            ) {
+                GlassSurface(
+                    focused = true,
+                    tint = Color(0xF20A1220),
+                    modifier = Modifier
+                        .width(640.dp)
+                        .clip(RoundedCornerShape(28.dp)),
+                ) {
+                    Column(modifier = Modifier.padding(24.dp)) {
+                        Text(
+                            text = "Добавить приложение",
+                            color = Color(0xFFF2F5FA),
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        if (available.isEmpty()) {
+                            Text(
+                                text = "Все приложения уже на главном экране.",
+                                color = Color(0x99D7E1F5),
+                                fontSize = 14.sp,
+                            )
+                        } else {
+                            LazyColumn(modifier = Modifier.heightIn(max = 430.dp)) {
+                                items(available.size) { index ->
+                                    val app = available[index]
+                                    FocusPill(
+                                        onClick = {
+                                            onAddApp(app)
+                                            keys = keys + TilePrefs.keyOf(app)
+                                            showPicker = false
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 3.dp),
+                                    ) {
+                                        if (app.icon != null) {
+                                            Image(
+                                                bitmap = app.icon,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(34.dp),
+                                            )
+                                            Spacer(Modifier.width(10.dp))
+                                        }
+                                        Text(
+                                            text = app.title,
+                                            color = Color(0xFFE9EEF7),
+                                            fontSize = 16.sp,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            FocusPill(onClick = { showPicker = false }) {
+                                Text("Отмена", color = Color(0xFFE9EEF7), fontSize = 16.sp)
+                            }
+                        }
                     }
                 }
             }

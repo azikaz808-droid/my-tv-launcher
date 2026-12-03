@@ -26,6 +26,18 @@ class AppRepository(private val context: Context) {
 
     fun resolveAll(): List<AppEntry> = TARGETS.map { target -> resolve(target) }
 
+    /** Плитка для произвольного установленного приложения (добавлено пользователем). */
+    fun resolvePackage(pkg: String): AppEntry? {
+        val intent = launchIntent(pkg) ?: return null
+        val label = try {
+            val info = pm.getApplicationInfo(pkg, 0)
+            pm.getApplicationLabel(info).toString()
+        } catch (e: Exception) {
+            pkg
+        }
+        return AppEntry(label, pkg, loadIcon(pkg), intent, true)
+    }
+
     private fun resolve(target: AppTarget): AppEntry {
         for (pkg in target.packages) {
             val intent = pm.getLeanbackLaunchIntentForPackage(pkg)

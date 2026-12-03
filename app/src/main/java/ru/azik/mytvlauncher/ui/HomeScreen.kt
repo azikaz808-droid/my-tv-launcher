@@ -88,6 +88,7 @@ fun HomeScreen(
     var allEntries by remember { mutableStateOf(repository.resolveAll()) }
     var hiddenKeys by remember { mutableStateOf(TilePrefs.loadHidden(context)) }
     var orderKeys by remember { mutableStateOf(TilePrefs.loadOrder(context)) }
+    var extraKeys by remember { mutableStateOf(TilePrefs.loadExtra(context)) }
     var menuEntry by remember { mutableStateOf<AppEntry?>(null) }
     var wallpaper by remember { mutableStateOf(WallpaperProvider.loadRandom(context)) }
     var weather by remember { mutableStateOf(WeatherProvider.cached(context)) }
@@ -101,8 +102,12 @@ fun HomeScreen(
 
     val voiceController = remember { VoiceSearchController(context) }
 
-    val visibleApps = remember(allEntries, hiddenKeys, orderKeys) {
-        TilePrefs.sortByOrder(allEntries, orderKeys)
+    val allTiles = remember(allEntries, extraKeys) {
+        allEntries + extraKeys.mapNotNull { repository.resolvePackage(it) }
+    }
+
+    val visibleApps = remember(allTiles, hiddenKeys, orderKeys) {
+        TilePrefs.sortByOrder(allTiles, orderKeys)
             .filter { TilePrefs.keyOf(it) !in hiddenKeys }
     }
 
@@ -114,6 +119,23 @@ fun HomeScreen(
     fun persistHidden(value: Set<String>) {
         hiddenKeys = value
         TilePrefs.saveHidden(context, value)
+    }
+
+    fun persistExtra(list: List<String>) {
+        extraKeys = list
+        TilePrefs.saveExtra(context, list)
+    }
+
+    fun addExtraApp(entry: AppEntry) {
+        val key = TilePrefs.keyOf(entry)
+        if (key !in extraKeys) persistExtra(extraKeys + key)
+        if (key !in orderKeys) persistOrder(orderKeys + key)
+    }
+
+    fun removeExtraApp(key: String) {
+        persistExtra(extraKeys - key)
+        if (key in orderKeys) persistOrder(orderKeys - key)
+        if (key in hiddenKeys) persistHidden(hiddenKeys - key)
     }
 
     fun moveTile(entry: AppEntry, delta: Int) {
@@ -172,6 +194,7 @@ fun HomeScreen(
                 allEntries = repository.resolveAll()
                 hiddenKeys = TilePrefs.loadHidden(context)
                 orderKeys = TilePrefs.loadOrder(context)
+                extraKeys = TilePrefs.loadExtra(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -346,11 +369,15 @@ fun HomeScreen(
             SettingsDialog(
                 prefs = prefs,
                 remoteUrl = remoteUrl,
-                entries = allEntries,
+                entries = allTiles,
                 order = orderKeys,
                 hidden = hiddenKeys,
+                addable = repository.allApps(),
+                extraKeys = extraKeys,
                 onOrderChange = { persistOrder(it) },
                 onHiddenChange = { persistHidden(it) },
+                onAddApp = { addExtraApp(it) },
+                onRemoveExtra = { removeExtraApp(it) },
                 onPrefsChange = { newPrefs ->
                     prefs = newPrefs
                     savePrefs(context, newPrefs)
