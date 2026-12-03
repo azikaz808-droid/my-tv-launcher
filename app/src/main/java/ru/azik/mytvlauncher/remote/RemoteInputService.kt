@@ -180,6 +180,13 @@ class RemoteInputService : AccessibilityService() {
     fun swipe(dx: Int, dy: Int): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
         return onMain(wait = true) {
+            // Сначала пробуем «прокрутить» узел доступности: на этом ROM
+            // синтетические жесты игнорируются, а ACTION_SCROLL работает.
+            val forward = (dx + dy) < 0
+            if (scrollNodeAt(cursorX, cursorY, forward)) {
+                lastTapMethod = "scroll"
+                return@onMain true
+            }
             val step = 240f
             val toX = (cursorX + dx * step).coerceIn(0f, screenW)
             val toY = (cursorY + dy * step).coerceIn(0f, screenH)
@@ -201,6 +208,28 @@ class RemoteInputService : AccessibilityService() {
     }
 
     fun back(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
+
+    /** Прокрутка scrollable-узла под точкой (fallback для dispatchGesture). */
+    private fun scrollNodeAt(x: Float, y: Float, forward: Boolean): Boolean {
+        val root0 = runCatching { rootInActiveWindow }.getOrNull() ?: return false
+        val nodes = ArrayList<AccessibilityNodeInfo>(64)
+        collect(root0, nodes, 0)
+        var fallback: AccessibilityNodeInfo? = null
+        for (node in nodes) {
+            if (!node.isScrollable) continue
+            val r = android.graphics.Rect()
+            node.getBoundsInScreen(r)
+            if (fallback == null) fallback = node
+            if (!r.contains(x.toInt(), y.toInt())) continue
+            val action = if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                         else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+            if (runCatching { node.performAction(action) }.getOrDefault(false)) return true
+        }
+        val node = fallback ?: return false
+        val action = if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                     else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        return runCatching { node.performAction(action) }.getOrDefault(false)
+    }
 
     /** Клик по accessibility-узлу под точкой: работает там, где ROM игнорирует dispatchGesture. */
     private fun clickNodeAt(x: Float, y: Float): Boolean {
