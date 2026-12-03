@@ -43,10 +43,12 @@ class RemoteServer(
     private val handler = Handler(Looper.getMainLooper())
 
     fun start(): Boolean {
-        if (running) return true
+        if (running && serverSocket?.isClosed == false) return true
+        stop()
         return try {
-            val socket = ServerSocket(port)
+            val socket = ServerSocket()
             socket.reuseAddress = true
+            socket.bind(java.net.InetSocketAddress(port), 50)
             serverSocket = socket
             running = true
             thread = Thread({
@@ -54,13 +56,19 @@ class RemoteServer(
                     try {
                         val client = socket.accept()
                         Thread { handle(client) }.start()
-                    } catch (e: IOException) {
-                        if (running) Thread.sleep(50)
+                    } catch (t: Throwable) {
+                        if (!running) break
+                        try {
+                            Thread.sleep(80)
+                        } catch (_: InterruptedException) {
+                            // сервер останавливают — выходим на следующей проверке running
+                        }
                     }
                 }
             }, "web-remote").apply { isDaemon = true; start() }
             true
         } catch (e: Exception) {
+            running = false
             false
         }
     }
@@ -72,9 +80,22 @@ class RemoteServer(
         } catch (_: IOException) {
         }
         serverSocket = null
+        thread = null
     }
 
     val isRunning: Boolean get() = running
+
+    /** Живой ли реально поток accept; Android иногда «теряет» порт после сна/смены сети. */
+    val isAlive: Boolean
+        get() = running && serverSocket?.isClosed == false && thread?.isAlive == true
+
+    /** Перезапускает сервер, если поток умер, не трогая рабочий экземпляр. */
+    fun ensureRunning() {
+        if (!isAlive) {
+            stop()
+            start()
+        }
+    }
 
     private fun handle(client: Socket) {
         try {

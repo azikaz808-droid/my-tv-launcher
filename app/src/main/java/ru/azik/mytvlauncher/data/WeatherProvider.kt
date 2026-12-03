@@ -23,6 +23,7 @@ data class DayForecast(
 
 data class WeatherInfo(
     val temp: Int,
+    val feelsLike: Int,
     val code: Int,
     val humidity: Int,
     val windSpeed: Int,
@@ -40,6 +41,7 @@ object WeatherProvider {
     private const val LON = 32.0401
     private const val PREFS = "weather_prefs"
     private const val KEY_TEMP = "temp"
+    private const val KEY_FEELS = "feels"
     private const val KEY_CODE = "code"
     private const val KEY_HUMIDITY = "humidity"
     private const val KEY_WIND = "wind"
@@ -53,7 +55,7 @@ object WeatherProvider {
     private const val ENDPOINT =
         "https://api.open-meteo.com/v1/forecast" +
             "?latitude=$LAT&longitude=$LON" +
-            "&current=temperature_2m,relative_humidity_2m,wind_speed_10m,surface_pressure,weather_code" +
+            "&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,surface_pressure,weather_code" +
             "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code" +
             "&forecast_days=7&timezone=Europe%2FMoscow"
 
@@ -67,6 +69,7 @@ object WeatherProvider {
         if (temp == Int.MIN_VALUE) return null
         return WeatherInfo(
             temp = temp,
+            feelsLike = prefs.getInt(KEY_FEELS, temp),
             code = prefs.getInt(KEY_CODE, 0),
             humidity = prefs.getInt(KEY_HUMIDITY, 0),
             windSpeed = prefs.getInt(KEY_WIND, 0),
@@ -85,6 +88,9 @@ object WeatherProvider {
             val root = JSONObject(body)
             val current = root.getJSONObject("current")
             val temp = Math.round(current.getDouble("temperature_2m")).toInt()
+            val feels = Math.round(
+                current.optDouble("apparent_temperature", current.getDouble("temperature_2m"))
+            ).toInt()
             val code = current.optInt("weather_code", 0)
             val humidity = Math.round(current.optDouble("relative_humidity_2m", 0.0)).toInt()
             val windMs = Math.round(current.optDouble("wind_speed_10m", 0.0) / 3.6).toInt()
@@ -120,6 +126,7 @@ object WeatherProvider {
 
             val info = WeatherInfo(
                 temp = temp,
+                feelsLike = feels,
                 code = code,
                 humidity = humidity,
                 windSpeed = windMs,
@@ -129,6 +136,7 @@ object WeatherProvider {
             )
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putInt(KEY_TEMP, temp)
+                .putInt(KEY_FEELS, feels)
                 .putInt(KEY_CODE, code)
                 .putInt(KEY_HUMIDITY, humidity)
                 .putInt(KEY_WIND, windMs)

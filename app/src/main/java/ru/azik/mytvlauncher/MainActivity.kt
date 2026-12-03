@@ -2,6 +2,8 @@ package ru.azik.mytvlauncher
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.WindowManager
 import android.widget.Toast
@@ -21,6 +23,13 @@ import ru.azik.mytvlauncher.web.RemoteServer
 class MainActivity : ComponentActivity() {
 
     private var server: RemoteServer? = null
+    private val watchdogHandler = Handler(Looper.getMainLooper())
+    private val watchdog = object : Runnable {
+        override fun run() {
+            server?.ensureRunning()
+            watchdogHandler.postDelayed(this, 15_000)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,7 +73,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        server?.ensureRunning()
+        watchdogHandler.removeCallbacks(watchdog)
+        watchdogHandler.postDelayed(watchdog, 15_000)
+    }
+
+    override fun onStop() {
+        watchdogHandler.removeCallbacks(watchdog)
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        watchdogHandler.removeCallbacks(watchdog)
         server?.stop()
         server = null
         super.onDestroy()

@@ -3,120 +3,170 @@ package ru.azik.mytvlauncher.data
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.NumberFormat
+import java.util.Locale
 
-data class CoinQuote(val symbol: String, val usd: Double)
+/** Одна монета в виджете: цена, изменение за 24 ч, спарклайн 7 дней и логотип. */
+data class CoinQuote(
+    val symbol: String,
+    val name: String,
+    val usd: Double,
+    val change24: Double,
+    val spark: List<Float>,
+    val iconUrl: String?,
+    val badge: String? = null,
+)
 
 data class CryptoSnapshot(
     val quotes: List<CoinQuote>,
     val vthoPerVet: Double,
+    val vthoPerVetSpark: List<Float>,
     val fetchedAt: Long,
 )
 
 /**
- * Курсы с CoinGecko: BTC, ETH, VET, ETHFI, ENA к USDT (USDT≈USD, поэтому берём usd)
- * и кросскурс VTHO/VET.
+ * Один запрос `/coins/markets` отдаёт сразу цену, % за 24 ч, спарклайн 168 точек и URL иконки.
+ * Кэш — сырой JSON в prefs, TTL 10 минут, поэтому оффлайн виджет продолжает жить.
  */
 object CryptoProvider {
     private const val PREFS = "crypto_prefs"
-    private const val KEY_SYMBOL = "symbol"
-    private const val KEY_USD = "usd"
-    private const val KEY_RATIO = "ratio"
-    private const val KEY_AT = "at"
+    private const val KEY_JSON = "markets_json"
+    private const val KEY_AT = "markets_at"
+    private const val TTL_MS = 10 * 60 * 1000L
 
+    private const val IDS =
+        "bitcoin,ethereum,vechain,ether-fi,ethena,vethor-token,dogecoin,monero"
     private const val ENDPOINT =
-        "https://api.coingecko.com/api/v3/simple/price" +
-            "?ids=bitcoin,ethereum,vechain,vethor-token,ether-fi,ethena,dogecoin,monero" +
-            "&vs_currencies=usd"
+        "https://api.coingecko.com/api/v3/coins/markets" +
+            "?vs_currency=usd&ids=$IDS&order=market_cap_desc" +
+            "&sparkline=true&price_change_percentage=24h"
 
-    private const val CACHE_TTL_MS = 5 * 60_000L
+    private val ORDER = listOf("BTC", "ETH", "VET", "ETHFI", "ENA", "VTHO", "DOGE", "XMR")
+    private val NAMES = mapOf(
+        "BTC" to "Bitcoin",
+        "ETH" to "Ethereum",
+        "VET" to "VeChain",
+        "ETHFI" to "Ether.fi",
+        "ENA" to "Ethena",
+        "VTHO" to "VeThor Token",
+        "DOGE" to "Dogecoin",
+        "XMR" to "Monero",
+    )
+    private val BADGES = mapOf("VTHO" to "USDT", "DOGE" to "USDT", "XMR" to "USDT")
 
-    private val ORDER = listOf(
-        "bitcoin", "ethereum", "vechain", "ether-fi", "ethena",
-        "vethor-token", "dogecoin", "monero",
-    )
-    private val TITLES = mapOf(
-        "bitcoin" to "BTC",
-        "ethereum" to "ETH",
-        "vechain" to "VET",
-        "ether-fi" to "ETHFI",
-        "ethena" to "ENA",
-        "vethor-token" to "VTHO",
-        "dogecoin" to "DOGE",
-        "monero" to "XMR",
-    )
+    fun displayName(symbol: String): String =
+        if (symbol in BADGES) "$symbol/USDT" else symbol
+
+    fun subtitle(symbol: String): String = NAMES[symbol] ?: symbol
 
     fun cached(context: Context): CryptoSnapshot? {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val ratio = prefs.getFloat(KEY_RATIO, 0f).toDouble()
-        if (ratio <= 0.0) return null
-        val quotes = ArrayList<CoinQuote>()
-        for (id in ORDER) {
-            val symbol = TITLES[id] ?: id
-            val usd = prefs.getFloat("$KEY_USD:$symbol", 0f).toDouble()
-            if (usd > 0.0) quotes.add(CoinQuote(symbol, usd))
-        }
-        if (quotes.isEmpty()) return null
-        return CryptoSnapshot(quotes, ratio, prefs.getLong(KEY_AT, 0L))
+        val json = prefs.getString(KEY_JSON, null) ?: return null
+        val at = prefs.getLong(KEY_AT, 0L)
+        if (at == 0L) return null
+        return runCatching { parse(json, at) }.getOrNull()
     }
 
-    fun isStale(snapshot: CryptoSnapshot?): Boolean =
-        snapshot == null || System.currentTimeMillis() - snapshot.fetchedAt > CACHE_TTL_MS
+    fun isStale(snapshot: CryptoSnapshot): Boolean =
+        System.currentTimeMillis() - snapshot.fetchedAt > TTL_MS
 
     suspend fun fetch(context: Context): CryptoSnapshot? = withContext(Dispatchers.IO) {
-        val body = httpGet(ENDPOINT) ?: return@withContext null
+        val raw = runCatching { httpGet(ENDPOINT) }.getOrNull() ?: return@withContext null
+        val at = System.currentTimeMillis()
+        val parsed = runCatching { parse(raw, at) }.getOrNull() ?: return@withContext null
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_JSON, raw)
+            .putLong(KEY_AT, at)
+            .apply()
+        parsed
+    }
+
+    private fun httpGet(url: String): String {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8000
+            readTimeout = 8000
+            requestMethod = "GET"
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "MyTvLauncher/2.4")
+        }
         try {
-            val root = JSONObject(body)
-            val quotes = ArrayList<CoinQuote>()
-            for (id in ORDER) {
-                val symbol = TITLES[id] ?: id
-                val usd = root.optJSONObject(id)?.optDouble("usd", 0.0) ?: 0.0
-                if (usd > 0.0) quotes.add(CoinQuote(symbol, usd))
-            }
-            val vet = quotes.firstOrNull { it.symbol == "VET" }?.usd ?: 0.0
-            val vtho = quotes.firstOrNull { it.symbol == "VTHO" }?.usd ?: 0.0
-            if (vet <= 0.0 || vtho <= 0.0) return@withContext null
-            val ratio = vtho / vet
-
-            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val editor = prefs.edit()
-            editor.putFloat(KEY_RATIO, ratio.toFloat())
-            editor.putLong(KEY_AT, System.currentTimeMillis())
-            for (quote in quotes) {
-                editor.putFloat("$KEY_USD:${quote.symbol}", quote.usd.toFloat())
-            }
-            editor.apply()
-            CryptoSnapshot(quotes, ratio, System.currentTimeMillis())
-        } catch (e: Exception) {
-            null
-        }
-    }
-
-    private fun httpGet(url: String): String? {
-        var connection: HttpURLConnection? = null
-        return try {
-            connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 8_000
-                readTimeout = 8_000
-                requestMethod = "GET"
-                setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", "MyTVLauncher/2.0")
-            }
-            if (connection.responseCode !in 200..299) return null
-            connection.inputStream.bufferedReader().use { it.readText() }
-        } catch (e: Exception) {
-            null
+            if (connection.responseCode != 200) error("HTTP ${connection.responseCode}")
+            return connection.inputStream.bufferedReader().use { it.readText() }
         } finally {
-            connection?.disconnect()
+            connection.disconnect()
         }
     }
 
-    fun formatPrice(value: Double): String = when {
-        value >= 1000 -> String.format("$%,.0f", value)
-        value >= 1 -> String.format("$%.2f", value)
-        value >= 0.01 -> String.format("$%.4f", value)
-        else -> String.format("$%.6f", value)
+    private fun parse(raw: String, at: Long): CryptoSnapshot {
+        val array = JSONArray(raw)
+        val bySymbol = HashMap<String, JSONObject>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val symbol = obj.optString("symbol").uppercase(Locale.US)
+            if (symbol.isNotEmpty()) bySymbol[symbol] = obj
+        }
+        val quotes = ArrayList<CoinQuote>()
+        for (symbol in ORDER) {
+            val obj = bySymbol[symbol] ?: continue
+            val spark = obj.optJSONObject("sparkline_in_7d")
+                ?.optJSONArray("price")
+                ?.toFloatList()
+                ?: emptyList()
+            quotes += CoinQuote(
+                symbol = symbol,
+                name = NAMES[symbol] ?: symbol,
+                usd = obj.optDouble("current_price", 0.0),
+                change24 = obj.optDouble("price_change_percentage_24h", 0.0),
+                spark = spark,
+                iconUrl = obj.optString("image").takeIf { it.startsWith("http") },
+                badge = BADGES[symbol],
+            )
+        }
+        val vtho = quotes.firstOrNull { it.symbol == "VTHO" }
+        val vet = quotes.firstOrNull { it.symbol == "VET" }
+        val ratio = if (vtho != null && vet != null && vet.usd > 0.0) vtho.usd / vet.usd else 0.0
+        val ratioSpark = if (vtho != null && vet != null && vet.usd > 0.0) {
+            vtho.spark.zip(vet.spark).mapNotNull { (a, b) ->
+                if (b > 0f) a / b else null
+            }
+        } else {
+            emptyList()
+        }
+        return CryptoSnapshot(quotes, ratio, ratioSpark, at)
     }
+
+    private fun JSONArray.toFloatList(): List<Float> {
+        val result = ArrayList<Float>(length())
+        for (i in 0 until length()) {
+            val v = optDouble(i, Double.NaN)
+            if (!v.isNaN()) result.add(v.toFloat())
+        }
+        return result
+    }
+
+    fun formatPrice(value: Double): String {
+        if (value.isNaN() || value <= 0.0) return "—"
+        val decimals = when {
+            value >= 1000 -> 0
+            value >= 100 -> 2
+            value >= 0.1 -> 4
+            value >= 0.01 -> 4
+            else -> 6
+        }
+        val format = NumberFormat.getNumberInstance(Locale("ru", "RU")).apply {
+            maximumFractionDigits = decimals
+            minimumFractionDigits = decimals
+        }
+        return format.format(value).replace('\u00A0', ' ')
+    }
+
+    fun formatRatio(value: Double): String =
+        String.format(Locale("ru", "RU"), "%.5f", value)
+
+    fun formatChange(value: Double): String =
+        String.format(Locale("ru", "RU"), "%.1f", kotlin.math.abs(value))
 }

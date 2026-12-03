@@ -159,10 +159,12 @@ fun AppTile(
                             longPressJob[0] = scope.launch {
                                 delay(600)
                                 longPressFired = true
-                                onLongClick?.invoke()
                             }
+                            false
+                        } else {
+                            // Пока палец держит OK — гасим автоповторы, иначе они уйдут в открытое меню.
+                            longPressFired
                         }
-                        false
                     }
 
                     KeyEventType.KeyUp -> {
@@ -170,6 +172,7 @@ fun AppTile(
                         longPressJob[0] = null
                         if (longPressFired) {
                             longPressFired = false
+                            onLongClick?.invoke()
                             true
                         } else {
                             false

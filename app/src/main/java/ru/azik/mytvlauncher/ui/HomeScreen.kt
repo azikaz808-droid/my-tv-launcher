@@ -453,75 +453,7 @@ private fun WeatherCard(
     info: WeatherInfo?,
     modifier: Modifier = Modifier,
 ) {
-    GlassSurface(modifier = modifier) {
-        Column(modifier = Modifier.fillMaxSize().padding(24.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Смоленск", color = TextSecondary, fontSize = 15.sp)
-                Spacer(Modifier.weight(1f))
-                Text(info?.description ?: "", color = TextSecondary, fontSize = 14.sp)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = info?.symbol ?: "🌡",
-                    fontSize = 46.sp,
-                )
-                Text(
-                    text = if (info != null) "${info.temp}°" else "--°",
-                    color = TextPrimary,
-                    fontSize = 56.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = 14.dp),
-                )
-            }
-            Spacer(Modifier.height(16.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                val days = info?.days?.take(7) ?: emptyList()
-                if (days.isEmpty()) {
-                    Text("нет прогноза", color = TextSecondary, fontSize = 14.sp)
-                }
-                for (day in days) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(day.label, color = TextSecondary, fontSize = 12.sp)
-                        Spacer(Modifier.height(2.dp))
-                        Text(day.symbol, fontSize = 22.sp)
-                        Text(
-                            text = "${day.tMax}°",
-                            color = TextPrimary,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text("${day.tMin}°", color = TextSecondary, fontSize = 13.sp)
-                    }
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                WeatherStat("💧", "${info?.humidity ?: 0}%")
-                WeatherStat("💨", "${info?.windSpeed ?: 0} м/с")
-                WeatherStat("🧭", "${info?.pressureMmHg ?: 0} мм")
-                WeatherStat("☔", "${info?.days?.firstOrNull()?.precipProb ?: 0}%")
-            }
-        }
-    }
-}
-
-@Composable
-private fun WeatherStat(icon: String, value: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(icon, fontSize = 15.sp)
-        Text(
-            text = value,
-            color = TextSecondary,
-            fontSize = 13.sp,
-            modifier = Modifier.padding(start = 6.dp),
-        )
-    }
+    WeatherWidget(info, modifier)
 }
 
 @Composable
@@ -529,52 +461,7 @@ private fun CryptoCard(
     snapshot: CryptoSnapshot?,
     modifier: Modifier = Modifier,
 ) {
-    GlassSurface(modifier = modifier) {
-        Column(modifier = Modifier.fillMaxSize().padding(24.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Крипта", color = TextSecondary, fontSize = 15.sp)
-                Spacer(Modifier.weight(1f))
-                Text("CoinGecko", color = Color(0x66D7E1F5), fontSize = 12.sp)
-            }
-            Spacer(Modifier.height(10.dp))
-            val quotes = snapshot?.quotes ?: emptyList()
-            if (quotes.isEmpty()) {
-                Text("нет данных", color = TextSecondary, fontSize = 14.sp)
-            }
-            val preferred = listOf("BTC", "ETH", "VET", "ETHFI", "ENA", "VTHO", "DOGE", "XMR")
-            for (symbol in preferred) {
-                val quote = quotes.firstOrNull { it.symbol == symbol } ?: continue
-                val label = if (symbol in listOf("VTHO", "DOGE", "XMR")) "$symbol/USDT" else symbol
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(label, color = TextSecondary, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                    Text(
-                        text = CryptoProvider.formatPrice(quote.usd),
-                        color = TextPrimary,
-                        fontSize = 16.sp,
-                        textAlign = TextAlign.End,
-                    )
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            if (snapshot != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("VTHO/VET", color = TextSecondary, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                    Text(
-                        text = "%.5f".format(snapshot.vthoPerVet),
-                        color = TextPrimary,
-                        fontSize = 16.sp,
-                        textAlign = TextAlign.End,
-                    )
-                }
-            }
-        }
-    }
+    CryptoWidget(snapshot, modifier)
 }
 
 @Composable
