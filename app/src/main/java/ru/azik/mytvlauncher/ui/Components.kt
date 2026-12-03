@@ -1,5 +1,13 @@
 package ru.azik.mytvlauncher.ui
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.AdaptiveIconDrawable
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -129,56 +137,56 @@ fun AppTile(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     vector: ImageVector? = null,
+    packageName: String? = null,
     onLongClick: (() -> Unit)? = null,
 ) {
+    val context = LocalContext.current
+    val art = remember(packageName) {
+        packageName?.let { renderTileArt(context, it) }
+    }
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val pressed by interaction.collectIsPressedAsState()
     val scope = rememberCoroutineScope()
-    val longPressJob = remember { arrayOfNulls<Job>(1) }
     var longPressFired by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.05f else if (pressed) 0.97f else 1f,
-        animationSpec = tween(160),
-        label = "tile-scale",
-    )
+    var longPressJob by remember { mutableStateOf<Job?>(null) }
 
     GlassSurface(
         modifier = modifier
-            .scale(scale)
+            .scale(
+                animateFloatAsState(
+                    targetValue = if (focused) 1.03f else 1f,
+                    animationSpec = tween(160),
+                    label = "tileScale",
+                ).value,
+            )
             .clip(RoundedCornerShape(26.dp))
             .onPreviewKeyEvent { event ->
-                if (!installed || onLongClick == null || event.key != Key.DirectionCenter) {
-                    return@onPreviewKeyEvent false
-                }
-                when (event.type) {
-                    KeyEventType.KeyDown -> {
-                        if (event.nativeKeyEvent.repeatCount == 0) {
+                if (!installed) return@onPreviewKeyEvent false
+                when {
+                    event.type == KeyEventType.KeyDown && event.key == Key.DirectionCenter -> {
+                        if (event.nativeKeyEvent.repeatCount == 0 && longPressJob == null) {
                             longPressFired = false
-                            longPressJob[0]?.cancel()
-                            longPressJob[0] = scope.launch {
+                            longPressJob = scope.launch {
                                 delay(600)
                                 longPressFired = true
+                                onLongClick?.invoke()
                             }
-                            false
-                        } else {
-                            // Пока палец держит OK — гасим автоповторы, иначе они уйдут в открытое меню.
-                            longPressFired
                         }
+                        true
                     }
 
-                    KeyEventType.KeyUp -> {
-                        longPressJob[0]?.cancel()
-                        longPressJob[0] = null
+                    event.type == KeyEventType.KeyUp && event.key == Key.DirectionCenter -> {
+                        longPressJob?.cancel()
+                        longPressJob = null
                         if (longPressFired) {
                             longPressFired = false
-                            onLongClick?.invoke()
                             true
                         } else {
                             false
                         }
                     }
 
+                    event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount > 0 -> longPressFired
                     else -> false
                 }
             }
@@ -188,56 +196,116 @@ fun AppTile(
                 enabled = installed,
                 onLongClick = onLongClick,
                 onClick = onClick,
-            )
-            .padding(if (compact) 14.dp else 18.dp),
+            ),
         focused = focused,
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(art?.background ?: Color(0xFF141A24)),
         ) {
-            val iconSize = if (compact) 56.dp else 84.dp
-            if (icon != null) {
-                androidx.compose.foundation.Image(
-                    bitmap = icon,
+            when {
+                art != null -> Image(
+                    bitmap = art.image,
                     contentDescription = title,
-                    contentScale = ContentScale.Fit,
-                    colorFilter = if (installed) null else ColorFilter.tint(Color(0xFF8A93A6)),
-                    modifier = Modifier.size(iconSize),
+                    contentScale = ContentScale.FillHeight,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .fillMaxHeight(),
                 )
-            } else if (vector != null) {
-                Icon(
+
+                vector != null -> Icon(
                     imageVector = vector,
                     contentDescription = title,
-                    tint = if (installed) TextPrimary else Color(0xFF8A93A6),
-                    modifier = Modifier.size(iconSize * 0.62f),
+                    tint = TextPrimary,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .fillMaxHeight(0.46f)
+                        .fillMaxWidth(0.32f),
                 )
-            } else {
+
+                else -> Text(
+                    text = title.take(1),
+                    color = TextPrimary,
+                    fontSize = if (compact) 28.sp else 40.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+            if (!installed) {
                 Box(
                     modifier = Modifier
-                        .size(iconSize)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color(0x33FFFFFF)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(title.take(1), fontSize = if (compact) 24.sp else 32.sp, fontWeight = FontWeight.Bold)
-                }
+                        .fillMaxSize()
+                        .background(Color(0xB3060A12)),
+                )
             }
-            Text(
-                text = title,
-                color = if (installed) TextPrimary else TextSecondary,
-                fontSize = if (compact) 13.sp else 17.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 10.dp),
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .border(
+                        width = if (focused) 2.dp else 1.dp,
+                        color = if (focused) Color(0xCCFFFFFF) else Color(0x1AFFFFFF),
+                        shape = RoundedCornerShape(26.dp),
+                    ),
             )
-            if (!installed) {
-                Text("не установлено", color = Color(0x66D7E1F5), fontSize = 11.sp)
-            }
         }
     }
+}
+
+private class TileArt(val image: ImageBitmap, val background: Color)
+
+/** Рисует иконку приложения «во всю плитку»: слои adaptive icon без safe-zone, legacy — centerCrop. */
+private fun renderTileArt(context: Context, packageName: String, size: Int = 320): TileArt? {
+    val drawable = runCatching { context.packageManager.getApplicationIcon(packageName) }.getOrNull()
+        ?: return null
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    if (drawable is AdaptiveIconDrawable) {
+        listOfNotNull(drawable.background, drawable.foreground).forEach { layer ->
+            layer.setBounds(0, 0, size, size)
+            layer.draw(canvas)
+        }
+    } else {
+        val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: size
+        val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: size
+        val scale = maxOf(size.toFloat() / width, size.toFloat() / height)
+        val scaledWidth = (width * scale).toInt()
+        val scaledHeight = (height * scale).toInt()
+        drawable.setBounds(
+            (size - scaledWidth) / 2,
+            (size - scaledHeight) / 2,
+            (size + scaledWidth) / 2,
+            (size + scaledHeight) / 2,
+        )
+        drawable.draw(canvas)
+    }
+
+    var red = 0L
+    var green = 0L
+    var blue = 0L
+    var count = 0
+    val step = maxOf(1, size / 32)
+    var y = 0
+    while (y < size) {
+        var x = 0
+        while (x < size) {
+            val color = bitmap.getPixel(x, y)
+            if (color ushr 24 > 160) {
+                red += (color shr 16) and 0xFF
+                green += (color shr 8) and 0xFF
+                blue += color and 0xFF
+                count++
+            }
+            x += step
+        }
+        y += step
+    }
+    val background = if (count == 0) {
+        Color(0xFF141A24)
+    } else {
+        Color((red / count).toInt(), (green / count).toInt(), (blue / count).toInt())
+    }
+    return TileArt(bitmap.asImageBitmap(), background)
 }
 
 @Composable

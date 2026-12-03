@@ -296,6 +296,7 @@ fun HomeScreen(
                     AppTile(
                         title = entry.title,
                         icon = entry.icon,
+                        packageName = entry.packageName,
                         installed = entry.installed,
                         onClick = { onOpenApp(entry) },
                         onLongClick = { menuEntry = entry },

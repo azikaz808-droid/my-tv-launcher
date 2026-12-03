@@ -195,7 +195,7 @@ private fun CoinRow(
 @Composable
 private fun CoinAvatar(symbol: String, iconUrl: String?, badge: String?) {
     val context = LocalContext.current
-    val vector = remember(symbol) { CoinIcons.vector(symbol) }
+    val vector = remember(symbol) { CoinIcons.vector(symbol) ?: CoinIcons.vector(symbol.substringBefore("/")) }
     var bitmap by remember(symbol, iconUrl) { mutableStateOf<ImageBitmap?>(null) }
 
     LaunchedEffect(symbol, iconUrl) {
@@ -204,7 +204,7 @@ private fun CoinAvatar(symbol: String, iconUrl: String?, badge: String?) {
         }
     }
 
-    Box(modifier = Modifier.size(22.dp)) {
+    Box(modifier = Modifier.size(24.dp)) {
         when {
             vector != null -> Image(
                 imageVector = vector,
@@ -232,9 +232,9 @@ private fun CoinAvatar(symbol: String, iconUrl: String?, badge: String?) {
                     .align(Alignment.BottomEnd)
                     .clip(RoundedCornerShape(4.dp))
                     .background(Color(0xFF0B0F15))
-                    .padding(horizontal = 2.dp),
+                    .padding(horizontal = 2.dp, vertical = 0.5.dp),
             ) {
-                Text(badge, color = Color(0xFFB9C4D4), fontSize = 5.sp)
+                Text(badge, color = Color(0xFFB9C4D4), fontSize = 5.5.sp, lineHeight = 6.sp)
             }
         }
     }

@@ -165,16 +165,16 @@ private fun Days(info: WeatherInfo?) {
                 Text(
                     text = day.label,
                     color = if (today) Color(0xFFFFD069) else Color(0xCCFFFFFF),
-                    fontSize = 7.sp,
+                    fontSize = 9.sp,
                 )
-                Text(day.symbol, fontSize = 13.sp, modifier = Modifier.padding(vertical = 1.dp))
+                Text(day.symbol, fontSize = 17.sp, modifier = Modifier.padding(vertical = 1.dp))
                 Text(
                     text = "${day.tMax}°",
                     color = Color.White,
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Text("${day.tMin}°", color = Color(0x99FFFFFF), fontSize = 7.sp)
+                Text("${day.tMin}°", color = Color(0x99FFFFFF), fontSize = 9.sp)
             }
         }
     }
@@ -198,8 +198,8 @@ private fun Metric(icon: String, caption: String, value: String, tint: Color = C
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(icon, fontSize = 11.sp)
         Column(modifier = Modifier.padding(start = 4.dp)) {
-            Text(caption, color = Color(0x88FFFFFF), fontSize = 5.5.sp)
-            Text(value, color = tint, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text(caption, color = Color(0x88FFFFFF), fontSize = 6.5.sp)
+            Text(value, color = tint, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
