@@ -2,10 +2,11 @@ package ru.azik.mytvlauncher.ui
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Indication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -67,6 +68,7 @@ fun GlassSurface(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AppTile(
     title: String,
@@ -75,6 +77,7 @@ fun AppTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -89,10 +92,11 @@ fun AppTile(
         modifier = modifier
             .scale(scale)
             .clip(RoundedCornerShape(26.dp))
-            .clickable(
+            .combinedClickable(
                 interactionSource = interaction,
                 indication = null as Indication?,
                 enabled = installed,
+                onLongClick = onLongClick,
                 onClick = onClick,
             )
             .padding(if (compact) 14.dp else 18.dp),

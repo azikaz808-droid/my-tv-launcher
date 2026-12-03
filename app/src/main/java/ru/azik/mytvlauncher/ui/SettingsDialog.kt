@@ -10,11 +10,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -25,16 +28,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import ru.azik.mytvlauncher.data.AppEntry
 
 @Composable
 fun SettingsDialog(
     prefs: LauncherPrefs,
     remoteUrl: String?,
+    entries: List<AppEntry>,
+    order: List<String>,
+    hidden: Set<String>,
+    onOrderChange: (List<String>) -> Unit,
+    onHiddenChange: (Set<String>) -> Unit,
     onPrefsChange: (LauncherPrefs) -> Unit,
     onClose: () -> Unit,
     onToast: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    var showTileEditor by remember { mutableStateOf(false) }
 
     Dialog(
         onDismissRequest = onClose,
@@ -63,7 +73,7 @@ fun SettingsDialog(
                     onChange = { onPrefsChange(prefs.copy(showClock = it)) },
                 )
                 SettingToggle(
-                    title = "Погода (Смоленск, неделя)",
+                    title = "Погода (Смоленск, 7 дней)",
                     checked = prefs.showWeather,
                     onChange = { onPrefsChange(prefs.copy(showWeather = it)) },
                 )
@@ -72,6 +82,11 @@ fun SettingsDialog(
                     checked = prefs.showCrypto,
                     onChange = { onPrefsChange(prefs.copy(showCrypto = it)) },
                 )
+
+                Spacer(Modifier.height(18.dp))
+                Text("Плитки", color = Color(0x99D7E1F5), fontSize = 14.sp)
+                Spacer(Modifier.height(8.dp))
+                GlassButton("Редактировать плитки") { showTileEditor = true }
 
                 Spacer(Modifier.height(18.dp))
                 Text("Пульт с телефона", color = Color(0x99D7E1F5), fontSize = 14.sp)
@@ -105,6 +120,17 @@ fun SettingsDialog(
                 }
             }
         }
+    }
+
+    if (showTileEditor) {
+        TileEditorDialog(
+            entries = entries,
+            order = order,
+            hidden = hidden,
+            onOrderChange = onOrderChange,
+            onHiddenChange = onHiddenChange,
+            onClose = { showTileEditor = false },
+        )
     }
 }
 

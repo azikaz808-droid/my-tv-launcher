@@ -1,11 +1,12 @@
 package ru.azik.mytvlauncher.ui
 
 import android.content.Intent
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,19 +16,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +43,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import ru.azik.mytvlauncher.data.AppEntry
+import ru.azik.mytvlauncher.data.AppRepository
+import ru.azik.mytvlauncher.data.CryptoProvider
+import ru.azik.mytvlauncher.data.NetworkKind
+import ru.azik.mytvlauncher.data.NetworkStatus
+import ru.azik.mytvlauncher.data.TilePrefs
+import ru.azik.mytvlauncher.data.WallpaperProvider
+import ru.azik.mytvlauncher.data.WeatherProvider
+import ru.azik.mytvlauncher.voice.SearchDispatcher
+import ru.azik.mytvlauncher.voice.VoiceSearchController
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -52,31 +63,68 @@ data class LauncherPrefs(
     val showCrypto: Boolean = true,
 )
 
+private val WidgetWidth = 470.dp
+private val WidgetHeight = 330.dp
+
 @Composable
 fun HomeScreen(
     remoteUrl: String?,
-    onOpenApp: (ru.azik.mytvlauncher.data.AppEntry) -> Unit,
+    onOpenApp: (AppEntry) -> Unit,
     onLaunchIntent: (Intent) -> Unit,
     onToast: (String) -> Unit,
     onOpenWifi: () -> Unit,
 ) {
     val context = LocalContext.current
-    val repository = remember { ru.azik.mytvlauncher.data.AppRepository(context) }
+    val repository = remember { AppRepository(context) }
 
     var prefs by remember { mutableStateOf(readPrefs(context)) }
-    var apps by remember { mutableStateOf(repository.resolveAll()) }
-    var wallpaper by remember { mutableStateOf(ru.azik.mytvlauncher.data.WallpaperProvider.loadRandom(context)) }
-    var weather by remember { mutableStateOf(ru.azik.mytvlauncher.data.WeatherProvider.cached(context)) }
-    var crypto by remember { mutableStateOf(ru.azik.mytvlauncher.data.CryptoProvider.cached(context)) }
-    var network by remember { mutableStateOf(ru.azik.mytvlauncher.data.NetworkStatus.read(context)) }
+    var allEntries by remember { mutableStateOf(repository.resolveAll()) }
+    var hiddenKeys by remember { mutableStateOf(TilePrefs.loadHidden(context)) }
+    var orderKeys by remember { mutableStateOf(TilePrefs.loadOrder(context)) }
+    var menuEntry by remember { mutableStateOf<AppEntry?>(null) }
+    var wallpaper by remember { mutableStateOf(WallpaperProvider.loadRandom(context)) }
+    var weather by remember { mutableStateOf(WeatherProvider.cached(context)) }
+    var crypto by remember { mutableStateOf(CryptoProvider.cached(context)) }
+    var network by remember { mutableStateOf(NetworkStatus.read(context)) }
     var now by remember { mutableStateOf(Date()) }
     var showAllApps by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showVoiceMenu by remember { mutableStateOf(false) }
     var voiceQuery by remember { mutableStateOf("") }
-    var voiceError by remember { mutableStateOf<String?>(null) }
 
-    val voiceController = remember { ru.azik.mytvlauncher.voice.VoiceSearchController(context) }
+    val voiceController = remember { VoiceSearchController(context) }
+
+    val visibleApps = remember(allEntries, hiddenKeys, orderKeys) {
+        TilePrefs.sortByOrder(allEntries, orderKeys)
+            .filter { TilePrefs.keyOf(it) !in hiddenKeys }
+    }
+
+    fun persistOrder(list: List<String>) {
+        orderKeys = list
+        TilePrefs.saveOrder(context, list)
+    }
+
+    fun persistHidden(value: Set<String>) {
+        hiddenKeys = value
+        TilePrefs.saveHidden(context, value)
+    }
+
+    fun moveTile(entry: AppEntry, delta: Int) {
+        val visibleKeys = visibleApps.map { TilePrefs.keyOf(it) }
+        val from = visibleKeys.indexOf(TilePrefs.keyOf(entry))
+        val to = from + delta
+        if (from < 0 || to !in visibleKeys.indices) return
+        val a = visibleKeys[from]
+        val b = visibleKeys[to]
+        val mutable = orderKeys.toMutableList()
+        if (a !in mutable) mutable.add(a)
+        if (b !in mutable) mutable.add(b)
+        val ia = mutable.indexOf(a)
+        val ib = mutable.indexOf(b)
+        mutable[ia] = b
+        mutable[ib] = a
+        persistOrder(mutable)
+    }
 
     // Часы раз в секунду
     LaunchedEffect(Unit) {
@@ -88,28 +136,30 @@ fun HomeScreen(
     // Сеть раз в 20 секунд
     LaunchedEffect(Unit) {
         while (true) {
-            network = ru.azik.mytvlauncher.data.NetworkStatus.read(context)
+            network = NetworkStatus.read(context)
             delay(20_000)
         }
     }
     // Погода и крипта
     LaunchedEffect(Unit) {
-        if (ru.azik.mytvlauncher.data.WeatherProvider.isStale(weather)) {
-            ru.azik.mytvlauncher.data.WeatherProvider.fetch(context)?.let { weather = it }
+        if (WeatherProvider.isStale(weather)) {
+            WeatherProvider.fetch(context)?.let { weather = it }
         }
-        if (ru.azik.mytvlauncher.data.CryptoProvider.isStale(crypto)) {
-            ru.azik.mytvlauncher.data.CryptoProvider.fetch(context)?.let { crypto = it }
+        if (CryptoProvider.isStale(crypto)) {
+            CryptoProvider.fetch(context)?.let { crypto = it }
         }
         while (true) {
             delay(10 * 60_000)
-            ru.azik.mytvlauncher.data.WeatherProvider.fetch(context)?.let { weather = it }
-            ru.azik.mytvlauncher.data.CryptoProvider.fetch(context)?.let { crypto = it }
+            WeatherProvider.fetch(context)?.let { weather = it }
+            CryptoProvider.fetch(context)?.let { crypto = it }
         }
     }
-    // Обновление приложений и обоев при возврате
+    // Обновление приложений/обоев/порядка при возврате
     LaunchedEffect(showAllApps, showSettings, showVoiceMenu) {
         if (!showAllApps && !showSettings && !showVoiceMenu) {
-            apps = repository.resolveAll()
+            allEntries = repository.resolveAll()
+            hiddenKeys = TilePrefs.loadHidden(context)
+            orderKeys = TilePrefs.loadOrder(context)
         }
     }
 
@@ -123,9 +173,7 @@ fun HomeScreen(
         AllAppsScreen(
             apps = repository.allApps(),
             onOpen = { entry ->
-                entry.launchIntent?.let {
-                    context.startActivity(it)
-                }
+                entry.launchIntent?.let { context.startActivity(it) }
             },
             onBack = { showAllApps = false },
         )
@@ -138,9 +186,8 @@ fun HomeScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 56.dp, vertical = 40.dp),
+                .padding(horizontal = 48.dp, vertical = 32.dp),
         ) {
-            // Верхний ряд: часы + виджеты
             Row(verticalAlignment = Alignment.Top) {
                 Column(modifier = Modifier.weight(1f)) {
                     if (prefs.showClock) {
@@ -156,51 +203,65 @@ fun HomeScreen(
                             fontSize = 18.sp,
                         )
                     }
-                    VoiceChip(
-                        onClick = { startVoice(context, voiceController, onToast) { query ->
-                            voiceQuery = query
-                            val available = ru.azik.mytvlauncher.voice.SearchDispatcher.available(context)
-                            if (available.size >= 2) {
-                                showVoiceMenu = true
-                            } else if (available.size == 1) {
-                                ru.azik.mytvlauncher.voice.SearchDispatcher
-                                    .dispatch(context, available.first(), query)?.let { voiceError = it }
-                            } else {
-                                onToast("Нет приложений с поиском")
-                            }
-                        } },
-                    )
                 }
 
-                if (prefs.showWeather) {
-                    WeatherWidget(weather)
-                    Spacer(Modifier.width(16.dp))
+                // Три одинаковых квадрата: голос, сеть, настройки
+                SquareChip("🎙") {
+                    startVoice(context, voiceController, onToast) { query ->
+                        voiceQuery = query
+                        val available = SearchDispatcher.available(context)
+                        if (available.size >= 2) {
+                            showVoiceMenu = true
+                        } else if (available.size == 1) {
+                            SearchDispatcher.dispatch(context, available.first(), query)
+                                ?.let { onToast(it) }
+                        } else {
+                            onToast("Нет приложений с поиском")
+                        }
+                    }
                 }
-                if (prefs.showCrypto) {
-                    CryptoWidget(crypto)
-                    Spacer(Modifier.width(16.dp))
-                }
-                NetworkChip(network, onOpenWifi)
                 Spacer(Modifier.width(12.dp))
-                SettingsChip { showSettings = true }
+                SquareChip(if (network.kind == NetworkKind.ETHERNET) "🔌" else "📶") {
+                    onOpenWifi()
+                }
+                Spacer(Modifier.width(12.dp))
+                SquareChip("⚙") { showSettings = true }
             }
 
-            Spacer(Modifier.height(44.dp))
+            Spacer(Modifier.height(26.dp))
 
-            // Горизонтальная карусель приложений
+            if (prefs.showWeather || prefs.showCrypto) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (prefs.showWeather) {
+                        WeatherCard(weather, Modifier.size(WidgetWidth, WidgetHeight))
+                    }
+                    if (prefs.showCrypto) {
+                        CryptoCard(crypto, Modifier.size(WidgetWidth, WidgetHeight))
+                    }
+                }
+            }
+
+            // Прижимаем карусель к низу экрана
+            Spacer(Modifier.weight(1f))
+
             val listState = rememberLazyListState()
             val firstFocus = remember { FocusRequester() }
             LazyRow(
                 state = listState,
                 horizontalArrangement = Arrangement.spacedBy(22.dp),
             ) {
-                items(apps.size) { index ->
-                    val entry = apps[index]
+                items(visibleApps.size) { index ->
+                    val entry = visibleApps[index]
                     AppTile(
                         title = entry.title,
                         icon = entry.icon,
                         installed = entry.installed,
                         onClick = { onOpenApp(entry) },
+                        onLongClick = { menuEntry = entry },
                         modifier = Modifier
                             .size(width = 300.dp, height = 176.dp)
                             .then(if (index == 0) Modifier.focusRequester(firstFocus) else Modifier),
@@ -213,7 +274,7 @@ fun HomeScreen(
                         installed = true,
                         onClick = {
                             val intent = context.packageManager
-                                .getLaunchIntentForPackage(ru.azik.mytvlauncher.data.AppRepository.MIRACAST)
+                                .getLaunchIntentForPackage(AppRepository.MIRACAST)
                             if (intent != null) {
                                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 context.startActivity(intent)
@@ -243,11 +304,25 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(28.dp))
-            Text(
-                text = "OK — открыть   ·   ← → — выбор",
-                color = Color(0x66D7E1F5),
-                fontSize = 14.sp,
+            Spacer(Modifier.height(30.dp))
+        }
+
+        menuEntry?.let { entry ->
+            TileMenuDialog(
+                title = entry.title,
+                onHide = {
+                    persistHidden(hiddenKeys + TilePrefs.keyOf(entry))
+                    menuEntry = null
+                },
+                onLeft = {
+                    moveTile(entry, -1)
+                    menuEntry = null
+                },
+                onRight = {
+                    moveTile(entry, 1)
+                    menuEntry = null
+                },
+                onDismiss = { menuEntry = null },
             )
         }
 
@@ -255,6 +330,11 @@ fun HomeScreen(
             SettingsDialog(
                 prefs = prefs,
                 remoteUrl = remoteUrl,
+                entries = allEntries,
+                order = orderKeys,
+                hidden = hiddenKeys,
+                onOrderChange = { persistOrder(it) },
+                onHiddenChange = { persistHidden(it) },
                 onPrefsChange = { newPrefs ->
                     prefs = newPrefs
                     savePrefs(context, newPrefs)
@@ -267,11 +347,10 @@ fun HomeScreen(
         if (showVoiceMenu) {
             VoiceMenuDialog(
                 query = voiceQuery,
-                targets = ru.azik.mytvlauncher.voice.SearchDispatcher.available(context),
+                targets = SearchDispatcher.available(context),
                 onPick = { target ->
                     showVoiceMenu = false
-                    val error = ru.azik.mytvlauncher.voice.SearchDispatcher.dispatch(context, target, voiceQuery)
-                    if (error != null) onToast(error)
+                    SearchDispatcher.dispatch(context, target, voiceQuery)?.let { onToast(it) }
                 },
                 onDismiss = { showVoiceMenu = false },
             )
@@ -281,7 +360,7 @@ fun HomeScreen(
 
 private fun startVoice(
     context: android.content.Context,
-    controller: ru.azik.mytvlauncher.voice.VoiceSearchController,
+    controller: VoiceSearchController,
     onToast: (String) -> Unit,
     onResult: (String) -> Unit,
 ) {
@@ -294,6 +373,151 @@ private fun startVoice(
         onResult = onResult,
         onFailed = { onToast(it) },
     )
+}
+
+@Composable
+private fun SquareChip(icon: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    GlassSurface(
+        modifier = Modifier
+            .size(64.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            ),
+        focused = focused,
+    ) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(text = icon, fontSize = 26.sp)
+        }
+    }
+}
+
+@Composable
+private fun WeatherCard(
+    info: ru.azik.mytvlauncher.data.WeatherInfo?,
+    modifier: Modifier = Modifier,
+) {
+    GlassSurface(modifier = modifier) {
+        Column(modifier = Modifier.fillMaxSize().padding(20.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Смоленск", color = TextSecondary, fontSize = 13.sp)
+                Spacer(Modifier.weight(1f))
+                Text(info?.description ?: "", color = TextSecondary, fontSize = 12.sp)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(info?.symbol ?: "🌡", fontSize = 30.sp)
+                Text(
+                    text = if (info != null) "${info.temp}°" else "--°",
+                    color = TextPrimary,
+                    fontSize = 40.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 10.dp),
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                val days = info?.days?.take(7) ?: emptyList()
+                if (days.isEmpty()) {
+                    Text("нет прогноза", color = TextSecondary, fontSize = 12.sp)
+                }
+                for (day in days) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(day.label, color = TextSecondary, fontSize = 11.sp)
+                        Text(day.symbol, fontSize = 16.sp)
+                        Text(
+                            text = "${day.tMax}°",
+                            color = TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text("${day.tMin}°", color = TextSecondary, fontSize = 11.sp)
+                    }
+                }
+            }
+
+            Spacer(Modifier.weight(1f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                WeatherStat("💧", "${info?.humidity ?: 0}%")
+                WeatherStat("💨", "${info?.windSpeed ?: 0} м/с")
+                WeatherStat("🧭", "${info?.pressureMmHg ?: 0} мм")
+                WeatherStat("☔", "${info?.days?.firstOrNull()?.precipProb ?: 0}%")
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeatherStat(icon: String, value: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(icon, fontSize = 13.sp)
+        Text(
+            text = value,
+            color = TextSecondary,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(start = 5.dp),
+        )
+    }
+}
+
+@Composable
+private fun CryptoCard(
+    snapshot: ru.azik.mytvlauncher.data.CryptoSnapshot?,
+    modifier: Modifier = Modifier,
+) {
+    GlassSurface(modifier = modifier) {
+        Column(modifier = Modifier.fillMaxSize().padding(20.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Крипта", color = TextSecondary, fontSize = 13.sp)
+                Spacer(Modifier.weight(1f))
+                Text("CoinGecko", color = Color(0x66D7E1F5), fontSize = 11.sp)
+            }
+            Spacer(Modifier.height(10.dp))
+            val quotes = snapshot?.quotes ?: emptyList()
+            if (quotes.isEmpty()) {
+                Text("нет данных", color = TextSecondary, fontSize = 12.sp)
+            }
+            for (quote in quotes.filter { it.symbol in listOf("BTC", "ETH", "VET", "ETHFI", "ENA") }) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(quote.symbol, color = TextSecondary, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    Text(
+                        text = CryptoProvider.formatPrice(quote.usd),
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.End,
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            if (snapshot != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("VTHO/VET", color = TextSecondary, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    Text(
+                        text = "%.5f".format(snapshot.vthoPerVet),
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.End,
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -330,131 +554,6 @@ private fun WallpaperLayer(wallpaper: androidx.compose.ui.graphics.ImageBitmap?)
                         )
                     ),
             )
-        }
-    }
-}
-
-@Composable
-private fun VoiceChip(onClick: () -> Unit) {
-    GlassSurface(
-        modifier = Modifier
-            .padding(top = 12.dp)
-            .clip(RoundedCornerShape(26.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-    ) {
-        Text("🎙  Голос", color = TextPrimary, fontSize = 15.sp)
-    }
-}
-
-@Composable
-private fun SettingsChip(onClick: () -> Unit) {
-    GlassSurface(
-        modifier = Modifier
-            .clip(RoundedCornerShape(26.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-    ) {
-        Text("⚙  Настройки", color = TextPrimary, fontSize = 15.sp)
-    }
-}
-
-@Composable
-private fun NetworkChip(
-    network: ru.azik.mytvlauncher.data.NetworkState,
-    onClick: () -> Unit,
-) {
-    val icon = if (network.kind == ru.azik.mytvlauncher.data.NetworkKind.ETHERNET) "🔌" else "📶"
-    val label = when (network.kind) {
-        ru.azik.mytvlauncher.data.NetworkKind.ETHERNET -> "LAN"
-        ru.azik.mytvlauncher.data.NetworkKind.WIFI -> "Wi-Fi"
-        ru.azik.mytvlauncher.data.NetworkKind.MOBILE -> "LTE"
-        ru.azik.mytvlauncher.data.NetworkKind.NONE -> "Нет сети"
-        else -> "Сеть"
-    }
-    GlassSurface(
-        modifier = Modifier
-            .clip(RoundedCornerShape(26.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-    ) {
-        Text("$icon  $label", color = TextPrimary, fontSize = 15.sp)
-    }
-}
-
-@Composable
-private fun WeatherWidget(info: ru.azik.mytvlauncher.data.WeatherInfo?) {
-    GlassSurface(modifier = Modifier.width(300.dp)) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = "Смоленск",
-                color = TextSecondary,
-                fontSize = 12.sp,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = info?.symbol ?: "🌡",
-                    fontSize = 26.sp,
-                )
-                Text(
-                    text = if (info != null) "${info.temp}°" else "--°",
-                    color = TextPrimary,
-                    fontSize = 30.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = 8.dp),
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                val days = info?.days?.drop(1)?.take(4) ?: emptyList()
-                if (days.isEmpty()) {
-                    Text("нет прогноза", color = TextSecondary, fontSize = 12.sp)
-                }
-                for (day in days) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(day.label, color = TextSecondary, fontSize = 11.sp)
-                        Text(day.symbol, fontSize = 14.sp)
-                        Text(
-                            text = "${day.tMax}°",
-                            color = TextPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CryptoWidget(snapshot: ru.azik.mytvlauncher.data.CryptoSnapshot?) {
-    GlassSurface(modifier = Modifier.width(250.dp)) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text("Крипта", color = TextSecondary, fontSize = 12.sp)
-            Spacer(Modifier.height(4.dp))
-            val quotes = snapshot?.quotes ?: emptyList()
-            if (quotes.isEmpty()) {
-                Text("нет данных", color = TextSecondary, fontSize = 12.sp)
-            }
-            for (quote in quotes.filter { it.symbol in listOf("BTC", "ETH", "VET", "ETHFI", "ENA") }) {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    Text(quote.symbol, color = TextSecondary, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    Text(
-                        text = ru.azik.mytvlauncher.data.CryptoProvider.formatPrice(quote.usd),
-                        color = TextPrimary,
-                        fontSize = 12.sp,
-                    )
-                }
-            }
-            if (snapshot != null) {
-                Text(
-                    text = "VTHO/VET ${"%.5f".format(snapshot.vthoPerVet)}",
-                    color = TextSecondary,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
         }
     }
 }

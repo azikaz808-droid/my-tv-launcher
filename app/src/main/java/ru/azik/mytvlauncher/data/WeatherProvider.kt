@@ -16,6 +16,7 @@ data class DayForecast(
     val tMax: Int,
     val tMin: Int,
     val code: Int,
+    val precipProb: Int,
 ) {
     val symbol: String get() = WeatherProvider.symbolFor(code)
 }
@@ -23,6 +24,9 @@ data class DayForecast(
 data class WeatherInfo(
     val temp: Int,
     val code: Int,
+    val humidity: Int,
+    val windSpeed: Int,
+    val pressureMmHg: Int,
     val days: List<DayForecast>,
     val fetchedAt: Long,
 ) {
@@ -37,15 +41,21 @@ object WeatherProvider {
     private const val PREFS = "weather_prefs"
     private const val KEY_TEMP = "temp"
     private const val KEY_CODE = "code"
+    private const val KEY_HUMIDITY = "humidity"
+    private const val KEY_WIND = "wind"
+    private const val KEY_PRESSURE = "pressure"
     private const val KEY_AT = "at"
     private const val KEY_DAYS = "days"
+
+    /** Open-Meteo отдаёт давление в hPa; в мм рт. ст. переводим коэффициентом 0.75006. */
+    private const val HPA_TO_MMHG = 0.75006
 
     private const val ENDPOINT =
         "https://api.open-meteo.com/v1/forecast" +
             "?latitude=$LAT&longitude=$LON" +
-            "&current=temperature_2m,weather_code" +
-            "&daily=temperature_2m_max,temperature_2m_min,weather_code" +
-            "&forecast_days=6&timezone=Europe%2FMoscow"
+            "&current=temperature_2m,relative_humidity_2m,wind_speed_10m,surface_pressure,weather_code" +
+            "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code" +
+            "&forecast_days=7&timezone=Europe%2FMoscow"
 
     private const val TTL_MS = 10 * 60_000L
     private val dayFormat = SimpleDateFormat("dd.MM", Locale("ru"))
@@ -55,10 +65,15 @@ object WeatherProvider {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val temp = prefs.getInt(KEY_TEMP, Int.MIN_VALUE)
         if (temp == Int.MIN_VALUE) return null
-        val code = prefs.getInt(KEY_CODE, 0)
-        val at = prefs.getLong(KEY_AT, 0L)
-        val days = decodeDays(prefs.getString(KEY_DAYS, null))
-        return WeatherInfo(temp, code, days, at)
+        return WeatherInfo(
+            temp = temp,
+            code = prefs.getInt(KEY_CODE, 0),
+            humidity = prefs.getInt(KEY_HUMIDITY, 0),
+            windSpeed = prefs.getInt(KEY_WIND, 0),
+            pressureMmHg = prefs.getInt(KEY_PRESSURE, 0),
+            days = decodeDays(prefs.getString(KEY_DAYS, null)),
+            fetchedAt = prefs.getLong(KEY_AT, 0L),
+        )
     }
 
     fun isStale(info: WeatherInfo?): Boolean =
@@ -71,6 +86,11 @@ object WeatherProvider {
             val current = root.getJSONObject("current")
             val temp = Math.round(current.getDouble("temperature_2m")).toInt()
             val code = current.optInt("weather_code", 0)
+            val humidity = Math.round(current.optDouble("relative_humidity_2m", 0.0)).toInt()
+            val windMs = Math.round(current.optDouble("wind_speed_10m", 0.0) / 3.6).toInt()
+            val pressure = Math.round(
+                current.optDouble("surface_pressure", 0.0) * HPA_TO_MMHG
+            ).toInt()
 
             val daily = root.optJSONObject("daily")
             val days = ArrayList<DayForecast>()
@@ -78,25 +98,41 @@ object WeatherProvider {
                 val times = daily.optJSONArray("time") ?: JSONArray()
                 val maxes = daily.optJSONArray("temperature_2m_max") ?: JSONArray()
                 val mins = daily.optJSONArray("temperature_2m_min") ?: JSONArray()
+                val probs = daily.optJSONArray("precipitation_probability_max") ?: JSONArray()
                 val codes = daily.optJSONArray("weather_code") ?: JSONArray()
-                for (i in 0 until minOf(times.length(), maxes.length(), mins.length(), codes.length())) {
+                val count = minOf(
+                    times.length(), maxes.length(), mins.length(), codes.length()
+                )
+                for (i in 0 until count) {
                     val date = parseDay(times.optString(i))
-                    val label = if (i == 0) "Сегодня" else weekFormat.format(date)
+                    val label = if (i == 0) "сегодня" else weekFormat.format(date)
                     days.add(
                         DayForecast(
                             label = label,
                             tMax = Math.round(maxes.optDouble(i, 0.0)).toInt(),
                             tMin = Math.round(mins.optDouble(i, 0.0)).toInt(),
                             code = codes.optInt(i, 0),
+                            precipProb = Math.round(probs.optDouble(i, 0.0)).toInt(),
                         )
                     )
                 }
             }
 
-            val info = WeatherInfo(temp, code, days, System.currentTimeMillis())
+            val info = WeatherInfo(
+                temp = temp,
+                code = code,
+                humidity = humidity,
+                windSpeed = windMs,
+                pressureMmHg = pressure,
+                days = days,
+                fetchedAt = System.currentTimeMillis(),
+            )
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putInt(KEY_TEMP, temp)
                 .putInt(KEY_CODE, code)
+                .putInt(KEY_HUMIDITY, humidity)
+                .putInt(KEY_WIND, windMs)
+                .putInt(KEY_PRESSURE, pressure)
                 .putString(KEY_DAYS, encodeDays(days))
                 .putLong(KEY_AT, info.fetchedAt)
                 .apply()
@@ -120,6 +156,7 @@ object WeatherProvider {
             item.put("x", day.tMax)
             item.put("n", day.tMin)
             item.put("c", day.code)
+            item.put("p", day.precipProb)
             array.put(item)
         }
         return array.toString()
@@ -136,6 +173,7 @@ object WeatherProvider {
                     tMax = item.optInt("x"),
                     tMin = item.optInt("n"),
                     code = item.optInt("c"),
+                    precipProb = item.optInt("p"),
                 )
             }
         } catch (e: Exception) {
