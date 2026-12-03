@@ -33,6 +33,7 @@ fun VoiceMenuDialog(
     ) {
         GlassSurface(
             focused = true,
+            tint = Color(0xF20A1220),
             modifier = Modifier
                 .fillMaxWidth(0.55f)
                 .clip(RoundedCornerShape(28.dp)),

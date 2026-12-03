@@ -65,6 +65,7 @@ val TextSecondary = Color(0x99D7E1F5)
 fun GlassSurface(
     modifier: Modifier = Modifier,
     focused: Boolean = false,
+    tint: Color = GlassTint,
     content: @Composable () -> Unit,
 ) {
     Box(
@@ -73,7 +74,7 @@ fun GlassSurface(
             .background(
                 Brush.verticalGradient(listOf(GlassTop, GlassBottom))
             )
-            .background(GlassTint)
+            .background(tint)
             .border(
                 width = if (focused) 2.dp else 1.dp,
                 color = if (focused) GlassBorderFocused else GlassBorder,

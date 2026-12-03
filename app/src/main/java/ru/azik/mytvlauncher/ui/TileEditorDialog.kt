@@ -61,6 +61,7 @@ fun TileEditorDialog(
     ) {
         GlassSurface(
             focused = true,
+            tint = Color(0xF20A1220),
             modifier = Modifier
                 .width(660.dp)
                 .clip(RoundedCornerShape(28.dp)),

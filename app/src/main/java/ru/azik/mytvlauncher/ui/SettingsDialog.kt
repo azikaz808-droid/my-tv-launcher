@@ -57,6 +57,7 @@ fun SettingsDialog(
     ) {
         GlassSurface(
             focused = true,
+            tint = Color(0xF20A1220),
             modifier = Modifier
                 .fillMaxWidth(0.74f)
                 .clip(RoundedCornerShape(28.dp)),

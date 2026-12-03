@@ -41,6 +41,7 @@ fun TileMenuDialog(
     ) {
         GlassSurface(
             focused = true,
+            tint = Color(0xF20A1220),
             modifier = Modifier
                 .width(440.dp)
                 .clip(RoundedCornerShape(28.dp)),
