@@ -117,7 +117,7 @@ class RemoteInputService : AccessibilityService() {
 
     /** Движение курсора на dx/dy «шагов» (обычно по одному нажатию). */
     fun move(dx: Int, dy: Int) {
-        onMain {
+        onMain(wait = true) {
             attachPointer()
             val step = 46f
             cursorX = (cursorX + dx * step).coerceIn(0f, screenW)
@@ -204,21 +204,34 @@ class RemoteInputService : AccessibilityService() {
 
     /** Клик по accessibility-узлу под точкой: работает там, где ROM игнорирует dispatchGesture. */
     private fun clickNodeAt(x: Float, y: Float): Boolean {
-        val root0 = runCatching { rootInActiveWindow }.getOrNull() ?: return false
+        val root0 = runCatching { rootInActiveWindow }.getOrNull()
+        if (root0 == null) {
+            lastError = "root=null at=(${x.toInt()},${y.toInt()})"
+            return false
+        }
         val nodes = ArrayList<AccessibilityNodeInfo>(64)
         collect(root0, nodes, 0)
         val px = x.toInt()
         val py = y.toInt()
+        var clickable = 0
+        var inBounds = 0
+        var closest: AccessibilityNodeInfo? = null
         for (node in nodes) {
             if (!node.isClickable) continue
+            clickable++
             val r = android.graphics.Rect()
             node.getBoundsInScreen(r)
-            if (r.contains(px, py)) {
-                val ok = runCatching { node.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
-                    .getOrDefault(false)
-                if (ok) return true
-            }
+            if (!r.contains(px, py)) continue
+            inBounds++
+            if (closest == null) closest = node
+            val ok = runCatching { node.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+                .getOrDefault(false)
+            if (ok) return true
         }
+        lastError = "root=ok nodes=${nodes.size} clickable=$clickable inBounds=$inBounds"
+        val target = closest ?: return false
+        runCatching { target.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS) }
+        runCatching { target.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
         return false
     }
 
