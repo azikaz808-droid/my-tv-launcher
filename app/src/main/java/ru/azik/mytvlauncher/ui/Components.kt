@@ -21,7 +21,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,11 +33,19 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 val GlassTop = Color(0x33FFFFFF)
 val GlassBottom = Color(0x0DFFFFFF)
@@ -82,6 +93,9 @@ fun AppTile(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val pressed by interaction.collectIsPressedAsState()
+    val scope = rememberCoroutineScope()
+    val longPressJob = remember { arrayOfNulls<Job>(1) }
+    var longPressFired by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused) 1.05f else if (pressed) 0.97f else 1f,
         animationSpec = tween(160),
@@ -92,6 +106,38 @@ fun AppTile(
         modifier = modifier
             .scale(scale)
             .clip(RoundedCornerShape(26.dp))
+            .onPreviewKeyEvent { event ->
+                if (!installed || onLongClick == null || event.keyCode != Key.DirectionCenter) {
+                    return@onPreviewKeyEvent false
+                }
+                when (event.type) {
+                    KeyEventType.KeyDown -> {
+                        if (event.repeatCount == 0) {
+                            longPressFired = false
+                            longPressJob[0]?.cancel()
+                            longPressJob[0] = scope.launch {
+                                delay(600)
+                                longPressFired = true
+                                onLongClick?.invoke()
+                            }
+                        }
+                        false
+                    }
+
+                    KeyEventType.KeyUp -> {
+                        longPressJob[0]?.cancel()
+                        longPressJob[0] = null
+                        if (longPressFired) {
+                            longPressFired = false
+                            true
+                        } else {
+                            false
+                        }
+                    }
+
+                    else -> false
+                }
+            }
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null as Indication?,
