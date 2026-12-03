@@ -118,6 +118,8 @@ class RemoteServer(
                 }
                 okJson()
             }
+            uri.startsWith("/back") ->
+                if (onKey(4)) okJson() else errorJson("key injection denied (no root)")
             uri.startsWith("/vol") -> {
                 val delta = queryParam(path, "d")?.toIntOrNull() ?: 0
                 adjustVolume(delta)
@@ -232,13 +234,14 @@ background:rgba(20,30,45,.85);border:1px solid rgba(255,255,255,.12);font-size:1
 <div></div><button onclick="k(20)">▼</button><div></div>
 </div>
 <button class="wide" onclick="h('/back')">◀ Назад</button>
+<button class="wide" onclick="h('/home')">⌂ Домой</button>
+<button class="wide" onclick="h('/vol?d=-1')">🔉 Тише</button>
+<button class="wide" onclick="h('/vol?d=1')">🔊 Громче</button>
 <div class="row">
-<button onclick="h('/home')">⌂ Домой</button>
-<button onclick="h('/vol?d=-1')">🔉 Тише</button>
-<button onclick="h('/vol?d=1')">🔊 Громче</button>
 <button onclick="k(85)">⏯ Пауза</button>
+<button onclick="k(3)">⌂ Home</button>
 </div>
-<div class="hint">D-pad, OK и громкость работают.<br>Если ТВ не реагирует — проверьте фокус лаунчера.</div>
+<div class="hint">Стрелки и OK работают, когда активен лаунчер.<br>В iOS/Android-приложениях — нужен root (на этой приставке его нет для приложений).<br>Громкость и «Домой» работают всегда.</div>
 <div id="status"></div></div>
 <script>
 function show(t){const s=document.getElementById('status');s.textContent=t;s.style.opacity=1;

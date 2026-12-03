@@ -1,4 +1,4 @@
-﻿plugins {
+plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
@@ -11,8 +11,8 @@ android {
         applicationId = "ru.azik.mytvlauncher"
         minSdk = 23
         targetSdk = 30
-        versionCode = 10
-        versionName = "2.1.1"
+        versionCode = 11
+        versionName = "2.2.0"
     }
 
     signingConfigs {

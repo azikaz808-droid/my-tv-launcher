@@ -13,9 +13,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,12 +24,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
 import ru.azik.mytvlauncher.data.AppEntry
 import ru.azik.mytvlauncher.data.TilePrefs
 
@@ -49,6 +53,7 @@ fun TileEditorDialog(
         mutableStateOf(TilePrefs.sortByOrder(entries, order).map { TilePrefs.keyOf(it) })
     }
     val byKey = entries.associateBy { TilePrefs.keyOf(it) }
+    val firstFocus = remember { FocusRequester() }
 
     Dialog(
         onDismissRequest = onClose,
@@ -57,7 +62,7 @@ fun TileEditorDialog(
         GlassSurface(
             focused = true,
             modifier = Modifier
-                .width(620.dp)
+                .width(660.dp)
                 .clip(RoundedCornerShape(28.dp)),
         ) {
             Column(modifier = Modifier.padding(24.dp)) {
@@ -75,30 +80,43 @@ fun TileEditorDialog(
                 )
                 Spacer(Modifier.height(12.dp))
 
-                LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                LazyColumn(modifier = Modifier.heightIn(max = 430.dp)) {
                     items(keys.size) { index ->
                         val key = keys[index]
                         val entry = byKey[key]
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 4.dp),
+                                .padding(vertical = 3.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Checkbox(
-                                checked = key !in hidden,
-                                onCheckedChange = { checked ->
-                                    val next = if (checked) hidden - key else hidden + key
+                            FocusPill(
+                                onClick = {
+                                    val next = if (key in hidden) hidden - key else hidden + key
                                     onHiddenChange(next)
                                 },
-                            )
-                            Text(
-                                text = entry?.title ?: key,
-                                color = Color(0xFFE9EEF7),
-                                fontSize = 16.sp,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .then(if (index == 0) Modifier.focusRequester(firstFocus) else Modifier),
+                            ) {
+                                Checkbox(
+                                    checked = key !in hidden,
+                                    onCheckedChange = null,
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = Color(0xFF7FB2FF),
+                                        uncheckedColor = Color(0x99D7E1F5),
+                                        checkmarkColor = Color(0xFF0B1220),
+                                    ),
+                                )
+                                Text(
+                                    text = entry?.title ?: key,
+                                    color = Color(0xFFE9EEF7),
+                                    fontSize = 16.sp,
+                                    modifier = Modifier.padding(start = 8.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            FocusPill(
                                 onClick = {
                                     if (index > 0) {
                                         val mutable = keys.toMutableList()
@@ -109,8 +127,10 @@ fun TileEditorDialog(
                                         onOrderChange(mutable)
                                     }
                                 },
-                            ) { Text("↑", fontSize = 18.sp) }
-                            TextButton(
+                                modifier = Modifier.size(46.dp),
+                                contentAlignment = Alignment.Center,
+                            ) { Text("↑", fontSize = 20.sp, color = Color(0xFFE9EEF7)) }
+                            FocusPill(
                                 onClick = {
                                     if (index < keys.lastIndex) {
                                         val mutable = keys.toMutableList()
@@ -121,18 +141,25 @@ fun TileEditorDialog(
                                         onOrderChange(mutable)
                                     }
                                 },
-                            ) { Text("↓", fontSize = 18.sp) }
+                                modifier = Modifier.size(46.dp),
+                                contentAlignment = Alignment.Center,
+                            ) { Text("↓", fontSize = 20.sp, color = Color(0xFFE9EEF7)) }
                         }
                     }
                 }
 
                 Spacer(Modifier.height(12.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onClose) {
+                    FocusPill(onClick = onClose) {
                         Text("Готово", color = Color(0xFFE9EEF7), fontSize = 16.sp)
                     }
                 }
             }
+        }
+
+        LaunchedEffect(Unit) {
+            delay(200)
+            runCatching { firstFocus.requestFocus() }
         }
     }
 }

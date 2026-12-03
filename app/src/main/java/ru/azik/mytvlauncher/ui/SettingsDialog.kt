@@ -2,7 +2,6 @@ package ru.azik.mytvlauncher.ui
 
 import android.content.Intent
 import android.provider.Settings
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,8 +11,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,6 +22,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -28,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
 import ru.azik.mytvlauncher.data.AppEntry
 
 @Composable
@@ -45,6 +49,7 @@ fun SettingsDialog(
 ) {
     val context = LocalContext.current
     var showTileEditor by remember { mutableStateOf(false) }
+    val firstFocus = remember { FocusRequester() }
 
     Dialog(
         onDismissRequest = onClose,
@@ -53,7 +58,7 @@ fun SettingsDialog(
         GlassSurface(
             focused = true,
             modifier = Modifier
-                .fillMaxWidth(0.72f)
+                .fillMaxWidth(0.74f)
                 .clip(RoundedCornerShape(28.dp)),
         ) {
             Column(modifier = Modifier.padding(28.dp)) {
@@ -63,34 +68,37 @@ fun SettingsDialog(
                     fontSize = 26.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Spacer(Modifier.height(18.dp))
-                Text("Виджеты", color = Color(0x99D7E1F5), fontSize = 14.sp)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(16.dp))
 
-                SettingToggle(
+                SectionTitle("Виджеты")
+                ToggleRow(
                     title = "Часы",
                     checked = prefs.showClock,
                     onChange = { onPrefsChange(prefs.copy(showClock = it)) },
+                    modifier = Modifier.focusRequester(firstFocus),
                 )
-                SettingToggle(
+                ToggleRow(
                     title = "Погода (Смоленск, 7 дней)",
                     checked = prefs.showWeather,
                     onChange = { onPrefsChange(prefs.copy(showWeather = it)) },
                 )
-                SettingToggle(
+                ToggleRow(
                     title = "Крипта (CoinGecko)",
                     checked = prefs.showCrypto,
                     onChange = { onPrefsChange(prefs.copy(showCrypto = it)) },
                 )
 
-                Spacer(Modifier.height(18.dp))
-                Text("Плитки", color = Color(0x99D7E1F5), fontSize = 14.sp)
-                Spacer(Modifier.height(8.dp))
-                GlassButton("Редактировать плитки") { showTileEditor = true }
+                Spacer(Modifier.height(14.dp))
+                SectionTitle("Плитки")
+                FocusPill(
+                    onClick = { showTileEditor = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Редактировать плитки", color = Color(0xFFE9EEF7), fontSize = 16.sp)
+                }
 
-                Spacer(Modifier.height(18.dp))
-                Text("Пульт с телефона", color = Color(0x99D7E1F5), fontSize = 14.sp)
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(14.dp))
+                SectionTitle("Пульт с телефона")
                 Text(
                     text = remoteUrl ?: "Сервер не запущен",
                     color = if (remoteUrl != null) Color(0xFF7FB2FF) else Color(0xFFFF8A80),
@@ -104,21 +112,26 @@ fun SettingsDialog(
                     modifier = Modifier.padding(top = 4.dp),
                 )
 
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(20.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    GlassButton("Закрыть") { onClose() }
-                    GlassButton("Настройки Android") {
+                    CompactPill("Закрыть", onClose)
+                    CompactPill("Настройки Android") {
                         runCatching {
                             context.startActivity(Intent(Settings.ACTION_SETTINGS))
                         }.onFailure { onToast("Настройки недоступны") }
                     }
-                    GlassButton("Подключения") {
+                    CompactPill("Подключения") {
                         runCatching {
                             context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
                         }.onFailure { onToast("Настройки недоступны") }
                     }
                 }
             }
+        }
+
+        LaunchedEffect(Unit) {
+            delay(250)
+            runCatching { firstFocus.requestFocus() }
         }
     }
 
@@ -135,35 +148,48 @@ fun SettingsDialog(
 }
 
 @Composable
-private fun SettingToggle(
+private fun SectionTitle(text: String) {
+    Text(
+        text = text,
+        color = Color(0x99D7E1F5),
+        fontSize = 14.sp,
+        modifier = Modifier.padding(bottom = 6.dp),
+    )
+}
+
+@Composable
+private fun ToggleRow(
     title: String,
     checked: Boolean,
     onChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    FocusPill(
+        onClick = { onChange(!checked) },
+        modifier = modifier.fillMaxWidth(),
     ) {
         Text(
             text = title,
             color = Color(0xFFE9EEF7),
-            fontSize = 16.sp,
+            fontSize = 17.sp,
             modifier = Modifier.weight(1f),
         )
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color(0xFF0B1220),
+                checkedTrackColor = Color(0xFF7FB2FF),
+                uncheckedThumbColor = Color(0xFF8090A8),
+                uncheckedTrackColor = Color(0x33FFFFFF),
+            ),
+        )
     }
 }
 
 @Composable
-private fun GlassButton(title: String, onClick: () -> Unit) {
-    GlassSurface(
-        modifier = Modifier
-            .clip(RoundedCornerShape(22.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 12.dp),
-    ) {
+private fun CompactPill(title: String, onClick: () -> Unit) {
+    FocusPill(onClick = onClick) {
         Text(title, color = Color(0xFFE9EEF7), fontSize = 15.sp)
     }
 }

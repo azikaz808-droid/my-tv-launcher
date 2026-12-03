@@ -28,12 +28,15 @@ object CryptoProvider {
 
     private const val ENDPOINT =
         "https://api.coingecko.com/api/v3/simple/price" +
-            "?ids=bitcoin,ethereum,vechain,vethor-token,ether-fi,ethena" +
+            "?ids=bitcoin,ethereum,vechain,vethor-token,ether-fi,ethena,dogecoin,monero" +
             "&vs_currencies=usd"
 
     private const val CACHE_TTL_MS = 5 * 60_000L
 
-    private val ORDER = listOf("bitcoin", "ethereum", "vechain", "ether-fi", "ethena", "vethor-token")
+    private val ORDER = listOf(
+        "bitcoin", "ethereum", "vechain", "ether-fi", "ethena",
+        "vethor-token", "dogecoin", "monero",
+    )
     private val TITLES = mapOf(
         "bitcoin" to "BTC",
         "ethereum" to "ETH",
@@ -41,6 +44,8 @@ object CryptoProvider {
         "ether-fi" to "ETHFI",
         "ethena" to "ENA",
         "vethor-token" to "VTHO",
+        "dogecoin" to "DOGE",
+        "monero" to "XMR",
     )
 
     fun cached(context: Context): CryptoSnapshot? {

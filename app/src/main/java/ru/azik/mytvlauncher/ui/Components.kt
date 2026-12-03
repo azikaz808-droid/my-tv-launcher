@@ -6,6 +6,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Indication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -13,11 +14,14 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,9 +37,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
@@ -79,6 +85,40 @@ fun GlassSurface(
     }
 }
 
+/** Кнопка с заметной рамкой и подложкой при фокусе — чтобы D-pad было видно на ТВ. */
+@Composable
+fun FocusPill(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentAlignment: Alignment = Alignment.CenterStart,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (focused) Color(0x4D7FB2FF) else Color(0x14FFFFFF))
+            .border(
+                width = if (focused) 2.dp else 1.dp,
+                color = if (focused) Color(0xE6FFFFFF) else Color(0x26FFFFFF),
+                shape = RoundedCornerShape(18.dp),
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = contentAlignment,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AppTile(
@@ -88,6 +128,7 @@ fun AppTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    vector: ImageVector? = null,
     onLongClick: (() -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -107,12 +148,12 @@ fun AppTile(
             .scale(scale)
             .clip(RoundedCornerShape(26.dp))
             .onPreviewKeyEvent { event ->
-                if (!installed || onLongClick == null || event.keyCode != Key.DirectionCenter) {
+                if (!installed || onLongClick == null || event.key != Key.DirectionCenter) {
                     return@onPreviewKeyEvent false
                 }
                 when (event.type) {
                     KeyEventType.KeyDown -> {
-                        if (event.repeatCount == 0) {
+                        if (event.nativeKeyEvent.repeatCount == 0) {
                             longPressFired = false
                             longPressJob[0]?.cancel()
                             longPressJob[0] = scope.launch {
@@ -153,18 +194,26 @@ fun AppTile(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
+            val iconSize = if (compact) 56.dp else 84.dp
             if (icon != null) {
                 androidx.compose.foundation.Image(
                     bitmap = icon,
                     contentDescription = title,
                     contentScale = ContentScale.Fit,
                     colorFilter = if (installed) null else ColorFilter.tint(Color(0xFF8A93A6)),
-                    modifier = Modifier.size(if (compact) 56.dp else 78.dp),
+                    modifier = Modifier.size(iconSize),
+                )
+            } else if (vector != null) {
+                Icon(
+                    imageVector = vector,
+                    contentDescription = title,
+                    tint = if (installed) TextPrimary else Color(0xFF8A93A6),
+                    modifier = Modifier.size(iconSize * 0.62f),
                 )
             } else {
                 Box(
                     modifier = Modifier
-                        .size(if (compact) 56.dp else 78.dp)
+                        .size(iconSize)
                         .clip(RoundedCornerShape(18.dp))
                         .background(Color(0x33FFFFFF)),
                     contentAlignment = Alignment.Center,
@@ -175,7 +224,7 @@ fun AppTile(
             Text(
                 text = title,
                 color = if (installed) TextPrimary else TextSecondary,
-                fontSize = if (compact) 13.sp else 16.sp,
+                fontSize = if (compact) 13.sp else 17.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
