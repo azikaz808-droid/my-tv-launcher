@@ -406,6 +406,15 @@ private fun DrawScope.drawScene(kind: WeatherKind, drift: Float, fall: Float, pu
         close()
     }
     drawPath(h2, Color(0xBF08101C))
+
+    // Нижняя дымка: держит подписи метрик читаемыми поверх холмов.
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(Color.Transparent, Color(0xC7060B14)),
+            startY = size.height * 0.58f,
+            endY = size.height,
+        ),
+    )
 }
 
 /** Дешёвый детерминированный «шум» для частиц. */

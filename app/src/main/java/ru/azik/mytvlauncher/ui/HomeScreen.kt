@@ -71,7 +71,7 @@ data class LauncherPrefs(
     val showCrypto: Boolean = true,
 )
 
-private val WidgetHeight = 340.dp
+private val WidgetHeight = 380.dp
 
 @Composable
 fun HomeScreen(
