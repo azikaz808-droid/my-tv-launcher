@@ -71,7 +71,7 @@ data class LauncherPrefs(
     val showCrypto: Boolean = true,
 )
 
-private val WidgetHeight = 360.dp
+private val WidgetHeight = 340.dp
 
 @Composable
 fun HomeScreen(
@@ -199,7 +199,7 @@ fun HomeScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 48.dp, vertical = 32.dp),
+                .padding(horizontal = 48.dp, vertical = 22.dp),
         ) {
             Row(verticalAlignment = Alignment.Top) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -242,7 +242,7 @@ fun HomeScreen(
                 SquareChip(LauncherIcons.Gear, tint = Color(0xFFF4F8FF)) { showSettings = true }
             }
 
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(14.dp))
 
             if (prefs.showWeather || prefs.showCrypto) {
                 Row(
@@ -277,7 +277,7 @@ fun HomeScreen(
                         onClick = { onOpenApp(entry) },
                         onLongClick = { menuEntry = entry },
                         modifier = Modifier
-                            .size(width = 310.dp, height = 178.dp)
+                            .size(width = 310.dp, height = 160.dp)
                             .then(if (index == 0) Modifier.focusRequester(firstFocus) else Modifier),
                     )
                 }
@@ -297,7 +297,7 @@ fun HomeScreen(
                                 onToast("Ресивер трансляции не найден")
                             }
                         },
-                        modifier = Modifier.size(width = 310.dp, height = 178.dp),
+                        modifier = Modifier.size(width = 310.dp, height = 160.dp),
                     )
                 }
                 item {
@@ -307,7 +307,7 @@ fun HomeScreen(
                         vector = LauncherIcons.Grid,
                         installed = true,
                         onClick = { showAllApps = true },
-                        modifier = Modifier.size(width = 310.dp, height = 178.dp),
+                        modifier = Modifier.size(width = 310.dp, height = 160.dp),
                     )
                 }
             }
@@ -320,7 +320,7 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(16.dp))
         }
 
         menuEntry?.let { entry ->
@@ -519,7 +519,7 @@ private fun CryptoCard(
                 val quote = quotes.firstOrNull { it.symbol == symbol } ?: continue
                 val label = if (symbol in listOf("VTHO", "DOGE", "XMR")) "$symbol/USDT" else symbol
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(label, color = TextSecondary, fontSize = 16.sp, modifier = Modifier.weight(1f))
