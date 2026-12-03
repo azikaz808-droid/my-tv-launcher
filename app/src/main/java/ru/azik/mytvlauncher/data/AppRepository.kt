@@ -112,7 +112,7 @@ class AppRepository(private val context: Context) {
         const val MIRACAST = "com.droidlogic.miracast"
 
         val TARGETS = listOf(
-            AppTarget("SmartTube", listOf(SMARTTUBE, "org.smarttube.beta")),
+            AppTarget("YouTube", listOf(SMARTTUBE, "org.smarttube.beta")),
             AppTarget("Televizo", listOf(TELEVIZO, "$TELEVIZO.premium")),
             AppTarget("Seena", listOf(SEENA, "com.seena.tv")),
             AppTarget("Alpac", listOf(ALPAC, "com.alpac.tv")),

@@ -156,11 +156,11 @@ private fun CoinRow(
     val positive = change >= 0.0
     val color = if (positive) Up else Down
     Row(
-        modifier = Modifier.fillMaxWidth().height(33.dp),
+        modifier = Modifier.fillMaxWidth().height(31.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CoinAvatar(symbol, iconUrl, badge)
-        Column(modifier = Modifier.padding(start = 8.dp).width(86.dp)) {
+        Column(modifier = Modifier.padding(start = 8.dp).width(80.dp)) {
             Text(
                 text = display,
                 color = Color.White,
@@ -182,14 +182,14 @@ private fun CoinRow(
         Sparkline(
             values = spark,
             color = color,
-            modifier = Modifier.width(72.dp).height(22.dp).padding(horizontal = 2.dp),
+            modifier = Modifier.width(68.dp).height(20.dp).padding(horizontal = 2.dp),
         )
-        Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(84.dp)) {
+        Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(80.dp)) {
             Text(
                 text = "$ $price",
                 color = Color.White,
-                fontSize = 11.sp,
-                lineHeight = 12.sp,
+                fontSize = 10.sp,
+                lineHeight = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 textAlign = TextAlign.End,

@@ -185,6 +185,10 @@ class RemoteInputService : AccessibilityService() {
             val forward = (dx + dy) < 0
             if (scrollNodeAt(cursorX, cursorY, forward)) {
                 lastTapMethod = "scroll"
+                // Инерция: ещё 4 прокрутки с задержкой ~130 мс (как сенсорный флинг).
+                for (step in 1 until 5) {
+                    main.postDelayed({ scrollNodeAt(cursorX, cursorY, forward) }, 130L * step)
+                }
                 return@onMain true
             }
             val step = 240f

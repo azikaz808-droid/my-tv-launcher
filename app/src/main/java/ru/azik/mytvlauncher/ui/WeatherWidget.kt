@@ -89,11 +89,11 @@ fun WeatherWidget(info: WeatherInfo?, modifier: Modifier = Modifier) {
 @Composable
 private fun Header(info: WeatherInfo?, kind: WeatherKind) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("📍", fontSize = 11.sp)
+        Text("📍", fontSize = 13.sp)
         Text(
             text = "Смоленск",
             color = Color.White,
-            fontSize = 12.sp,
+            fontSize = 17.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(start = 5.dp),
         )
@@ -103,12 +103,12 @@ private fun Header(info: WeatherInfo?, kind: WeatherKind) {
                 .clip(RoundedCornerShape(50))
                 .background(Color(0x33FFFFFF))
                 .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(50))
-                .padding(horizontal = 9.dp, vertical = 4.dp),
+                .padding(horizontal = 10.dp, vertical = 5.dp),
         ) {
             Text(
                 text = (info?.symbol ?: "") + "  " + labelFor(kind),
                 color = Color.White,
-                fontSize = 9.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
             )
         }
@@ -118,22 +118,22 @@ private fun Header(info: WeatherInfo?, kind: WeatherKind) {
 @Composable
 private fun Hero(info: WeatherInfo?) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(info?.symbol ?: "🌡", fontSize = 34.sp)
+        Text(info?.symbol ?: "🌡", fontSize = 40.sp)
         Text(
             text = if (info != null) "${info.temp}°" else "--°",
             color = Color.White,
-            fontSize = 48.sp,
-            fontWeight = FontWeight.Thin,
+            fontSize = 62.sp,
+            fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(start = 10.dp),
         )
         Spacer(Modifier.weight(1f))
         Column(horizontalAlignment = Alignment.End) {
-            Text("ОЩУЩАЕТСЯ", color = Color(0x99FFFFFF), fontSize = 7.sp)
+            Text("ОЩУЩАЕТСЯ", color = Color(0xBBFFFFFF), fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
             Text(
                 text = if (info != null) "${info.feelsLike}°" else "—",
                 color = Color.White,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
             )
         }
     }
@@ -145,7 +145,7 @@ private fun Days(info: WeatherInfo?) {
     if (days.isEmpty()) return
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         days.forEachIndexed { index, day ->
             val today = index == 0
@@ -159,22 +159,23 @@ private fun Days(info: WeatherInfo?) {
                         color = if (today) Color(0x33FFFFFF) else Color.Transparent,
                         shape = RoundedCornerShape(10.dp),
                     )
-                    .padding(vertical = 4.dp),
+                    .padding(vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
                     text = day.label,
                     color = if (today) Color(0xFFFFD069) else Color(0xCCFFFFFF),
-                    fontSize = 9.sp,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
                 )
-                Text(day.symbol, fontSize = 17.sp, modifier = Modifier.padding(vertical = 1.dp))
+                Text(day.symbol, fontSize = 20.sp, modifier = Modifier.padding(vertical = 1.dp))
                 Text(
                     text = "${day.tMax}°",
                     color = Color.White,
-                    fontSize = 12.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Text("${day.tMin}°", color = Color(0x99FFFFFF), fontSize = 9.sp)
+                Text("${day.tMin}°", color = Color(0xAAFFFFFF), fontSize = 11.sp)
             }
         }
     }
@@ -196,10 +197,10 @@ private fun Metrics(info: WeatherInfo?) {
 @Composable
 private fun Metric(icon: String, caption: String, value: String, tint: Color = Color(0xFFBFE3FF)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(icon, fontSize = 11.sp)
+        Text(icon, fontSize = 13.sp)
         Column(modifier = Modifier.padding(start = 4.dp)) {
-            Text(caption, color = Color(0x88FFFFFF), fontSize = 6.5.sp)
-            Text(value, color = tint, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(caption, color = Color(0xAAFFFFFF), fontSize = 8.sp, fontWeight = FontWeight.SemiBold)
+            Text(value, color = tint, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
     }
 }

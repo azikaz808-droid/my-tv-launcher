@@ -71,7 +71,7 @@ data class LauncherPrefs(
     val showCrypto: Boolean = true,
 )
 
-private val WidgetHeight = 380.dp
+private val WidgetHeight = 360.dp
 
 @Composable
 fun HomeScreen(
@@ -222,7 +222,7 @@ fun HomeScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 48.dp, vertical = 22.dp),
+                .padding(horizontal = 40.dp, vertical = 18.dp),
         ) {
             Row(verticalAlignment = Alignment.Top) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -270,7 +270,7 @@ fun HomeScreen(
             if (prefs.showWeather || prefs.showCrypto) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(22.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (prefs.showWeather) {
@@ -289,7 +289,7 @@ fun HomeScreen(
             val firstFocus = remember { FocusRequester() }
             LazyRow(
                 state = listState,
-                horizontalArrangement = Arrangement.spacedBy(22.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 items(visibleApps.size) { index ->
                     val entry = visibleApps[index]
@@ -301,7 +301,7 @@ fun HomeScreen(
                         onClick = { onOpenApp(entry) },
                         onLongClick = { menuEntry = entry },
                         modifier = Modifier
-                            .size(width = 310.dp, height = 160.dp)
+                            .size(width = 270.dp, height = 140.dp)
                             .then(if (index == 0) Modifier.focusRequester(firstFocus) else Modifier),
                     )
                 }
@@ -321,7 +321,7 @@ fun HomeScreen(
                                 onToast("Ресивер трансляции не найден")
                             }
                         },
-                        modifier = Modifier.size(width = 310.dp, height = 160.dp),
+                        modifier = Modifier.size(width = 270.dp, height = 140.dp),
                     )
                 }
                 item {
@@ -331,7 +331,7 @@ fun HomeScreen(
                         vector = LauncherIcons.Grid,
                         installed = true,
                         onClick = { showAllApps = true },
-                        modifier = Modifier.size(width = 310.dp, height = 160.dp),
+                        modifier = Modifier.size(width = 270.dp, height = 140.dp),
                     )
                 }
             }
