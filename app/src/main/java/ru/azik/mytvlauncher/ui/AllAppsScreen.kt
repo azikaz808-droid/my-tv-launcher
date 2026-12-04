@@ -52,13 +52,13 @@ fun AllAppsScreen(
             .padding(horizontal = 56.dp, vertical = 36.dp),
     ) {
         Text(
-            text = "Р’СЃРµ РїСЂРёР»РѕР¶РµРЅРёСЏ",
+            text = "Все приложения",
             color = Color(0xFFF2F5FA),
             fontSize = 34.sp,
             fontWeight = FontWeight.SemiBold,
         )
         Text(
-            text = "${apps.size} РїСЂРёР»РѕР¶РµРЅРёР№",
+            text = "${apps.size} приложений",
             color = Color(0x99D7E1F5),
             fontSize = 14.sp,
             modifier = Modifier.padding(top = 4.dp),
@@ -90,4 +90,3 @@ fun AllAppsScreen(
         }
     }
 }
-

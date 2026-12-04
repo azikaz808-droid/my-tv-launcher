@@ -156,21 +156,21 @@ fun HomeScreen(
         persistOrder(mutable)
     }
 
-    // Р§Р°СЃС‹ СЂР°Р· РІ СЃРµРєСѓРЅРґСѓ
+    // Часы раз в секунду
     LaunchedEffect(Unit) {
         while (true) {
             now = Date()
             delay(1_000)
         }
     }
-    // РЎРµС‚СЊ СЂР°Р· РІ 20 СЃРµРєСѓРЅРґ
+    // Сеть раз в 20 секунд
     LaunchedEffect(Unit) {
         while (true) {
             network = NetworkStatus.read(context)
             delay(20_000)
         }
     }
-    // РџРѕРіРѕРґР° Рё РєСЂРёРїС‚Р°
+    // Погода и крипта
     LaunchedEffect(Unit) {
         if (WeatherProvider.isStale(weather)) {
             WeatherProvider.fetch(context)?.let { weather = it }
@@ -185,7 +185,7 @@ fun HomeScreen(
         }
     }
 
-    // РћР±РЅРѕРІР»СЏРµРј РїСЂРёР»РѕР¶РµРЅРёСЏ, РїРѕСЂСЏРґРѕРє Рё РѕР±РѕРё РїСЂРё РєР°Р¶РґРѕРј РІРѕР·РІСЂР°С‚Рµ РЅР° СЂР°Р±РѕС‡РёР№ СЃС‚РѕР»
+    // Обновляем приложения, порядок и обои при каждом возврате на рабочий стол
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -241,7 +241,7 @@ fun HomeScreen(
                     }
                 }
 
-                // РўСЂРё РѕРґРёРЅР°РєРѕРІС‹С… РєРІР°РґСЂР°С‚Р°: РіРѕР»РѕСЃ, СЃРµС‚СЊ, РЅР°СЃС‚СЂРѕР№РєРё
+                // Три одинаковых квадрата: голос, сеть, настройки
                 SquareChip(LauncherIcons.Mic) {
                     startVoice(context, voiceController, onToast) { query ->
                         voiceQuery = query
@@ -252,7 +252,7 @@ fun HomeScreen(
                             SearchDispatcher.dispatch(context, available.first(), query)
                                 ?.let { onToast(it) }
                         } else {
-                            onToast("РќРµС‚ РїСЂРёР»РѕР¶РµРЅРёР№ СЃ РїРѕРёСЃРєРѕРј")
+                            onToast("Нет приложений с поиском")
                         }
                     }
                 }
@@ -282,7 +282,7 @@ fun HomeScreen(
                 }
             }
 
-            // РџСЂРёР¶РёРјР°РµРј РєР°СЂСѓСЃРµР»СЊ Рє РЅРёР¶РЅРµРјСѓ РєСЂР°СЋ
+            // Прижимаем карусель к нижнему краю
             Spacer(Modifier.weight(1f))
 
             val listState = rememberLazyListState()
@@ -307,7 +307,7 @@ fun HomeScreen(
                 }
                 item {
                     AppTile(
-                        title = "РўСЂР°РЅСЃР»СЏС†РёСЏ",
+                        title = "Трансляция",
                         icon = null,
                         vector = LauncherIcons.Cast,
                         installed = true,
@@ -318,7 +318,7 @@ fun HomeScreen(
                                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 context.startActivity(intent)
                             } else {
-                                onToast("Р РµСЃРёРІРµСЂ С‚СЂР°РЅСЃР»СЏС†РёРё РЅРµ РЅР°Р№РґРµРЅ")
+                                onToast("Ресивер трансляции не найден")
                             }
                         },
                         modifier = Modifier.size(width = 190.dp, height = 220.dp),
@@ -326,7 +326,7 @@ fun HomeScreen(
                 }
                 item {
                     AppTile(
-                        title = "Р’СЃРµ РїСЂРёР»РѕР¶РµРЅРёСЏ",
+                        title = "Все приложения",
                         icon = null,
                         vector = LauncherIcons.Grid,
                         installed = true,
@@ -336,7 +336,7 @@ fun HomeScreen(
                 }
             }
 
-            // Р‘РµР· СЏРІРЅРѕРіРѕ Р·Р°РїСЂРѕСЃР° С„РѕРєСѓСЃР° Compose РЅРµ РѕС‚РґР°С‘С‚ D-pad РїРµСЂРІРѕР№ РїР»РёС‚РєРµ.
+            // Без явного запроса фокуса Compose не отдаёт D-pad первой плитке.
             LaunchedEffect(Unit) {
                 if (!showAllApps && !showSettings && !showVoiceMenu) {
                     delay(350)
@@ -409,7 +409,7 @@ private fun startVoice(
     onResult: (String) -> Unit,
 ) {
     if (!controller.isAvailable()) {
-        onToast("РЎР»СѓР¶Р±Р° СЂР°СЃРїРѕР·РЅР°РІР°РЅРёСЏ СЂРµС‡Рё РЅРµРґРѕСЃС‚СѓРїРЅР°")
+        onToast("Служба распознавания речи недоступна")
         return
     }
     controller.start(
@@ -519,4 +519,3 @@ private fun savePrefs(context: android.content.Context, value: LauncherPrefs) {
         .putBoolean("show_crypto", value.showCrypto)
         .apply()
 }
-
