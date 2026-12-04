@@ -1,9 +1,15 @@
 package ru.azik.mytvlauncher.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -16,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -24,10 +31,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 
+/**
+ * Меню плитки рисуется прямо в окне лаунчера, без отдельного Dialog-окна:
+ * диалоговое окно получает фокус только после первого нажатия, из-за чего
+ * первый клик D-pad «съедался».
+ */
 @Composable
 fun TileMenuDialog(
     title: String,
@@ -39,16 +49,30 @@ fun TileMenuDialog(
     val firstFocus = remember { FocusRequester() }
     var armed by remember { mutableStateOf(false) }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+    BackHandler(onBack = onDismiss)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0x99000000))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            ),
+        contentAlignment = Alignment.Center,
     ) {
         GlassSurface(
             focused = true,
             tint = Color(0xF20A1220),
             modifier = Modifier
                 .width(440.dp)
-                .clip(RoundedCornerShape(28.dp)),
+                .clip(RoundedCornerShape(28.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                ),
         ) {
             Column(modifier = Modifier.padding(24.dp)) {
                 Text(
@@ -99,12 +123,10 @@ fun TileMenuDialog(
         }
 
         LaunchedEffect(Unit) {
-            // Диалог подключается к окну с задержкой: пробуем несколько раз,
-            // иначе первый D-pad-клик лишь «входит» в меню, а не нажимает кнопку.
-            delay(160)
-            repeat(5) {
+            delay(120)
+            repeat(4) {
                 runCatching { firstFocus.requestFocus() }
-                delay(110)
+                delay(100)
             }
             armed = true
         }
