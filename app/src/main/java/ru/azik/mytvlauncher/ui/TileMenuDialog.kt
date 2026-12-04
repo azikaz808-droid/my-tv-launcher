@@ -2,7 +2,9 @@ package ru.azik.mytvlauncher.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +31,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -36,9 +43,10 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 /**
- * Меню плитки рисуется прямо в окне лаунчера, без отдельного Dialog-окна:
- * диалоговое окно получает фокус только после первого нажатия, из-за чего
- * первый клик D-pad «съедался».
+ * Меню плитки рисуется прямо в окне лаунчера (без отдельного Dialog).
+ * Фокус ставится на корневой Box, а D-pad обрабатывается вручную:
+ * индекс выбранной кнопки хранится в selected. Это убирает зависимость
+ * от того, как Compose раздаёт фокус детям в оверлее.
  */
 @Composable
 fun TileMenuDialog(
@@ -48,17 +56,58 @@ fun TileMenuDialog(
     onRight: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val firstFocus = remember { FocusRequester() }
+    val rootFocus = remember { FocusRequester() }
     var armed by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(0) }
 
     BackHandler(onBack = onDismiss)
+
+    fun activate(index: Int) {
+        when (index) {
+            0 -> onLeft()
+            1 -> onRight()
+            2 -> onHide()
+            else -> onDismiss()
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0x99000000))
-            .pointerInput(Unit) {
-                detectTapGestures { onDismiss() }
+            .pointerInput(Unit) { detectTapGestures { onDismiss() } }
+            .focusRequester(rootFocus)
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                if (!armed || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (event.key) {
+                    Key.DirectionLeft -> {
+                        selected = if (selected == 1) 0 else (selected + 3) % 4
+                        true
+                    }
+
+                    Key.DirectionRight -> {
+                        selected = if (selected == 0) 1 else (selected + 1) % 4
+                        true
+                    }
+
+                    Key.DirectionUp -> {
+                        selected = (selected + 3) % 4
+                        true
+                    }
+
+                    Key.DirectionDown -> {
+                        selected = (selected + 1) % 4
+                        true
+                    }
+
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                        activate(selected)
+                        true
+                    }
+
+                    else -> false
+                }
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -93,42 +142,76 @@ fun TileMenuDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    FocusPill(
+                    MenuButton(
+                        label = "⬅ Влево",
+                        selected = selected == 0,
                         onClick = { if (armed) onLeft() },
-                        modifier = Modifier.weight(1f).focusRequester(firstFocus),
-                    ) {
-                        Text("⬅ Влево", color = Color(0xFFE9EEF7), fontSize = 16.sp)
-                    }
-                    FocusPill(
+                        modifier = Modifier.weight(1f),
+                    )
+                    MenuButton(
+                        label = "Вправо ➡",
+                        selected = selected == 1,
                         onClick = { if (armed) onRight() },
                         modifier = Modifier.weight(1f),
-                    ) {
-                        Text("Вправо ➡", color = Color(0xFFE9EEF7), fontSize = 16.sp)
-                    }
+                    )
                 }
                 Spacer(Modifier.height(10.dp))
-                FocusPill(
+                MenuButton(
+                    label = "🙈 Скрыть",
+                    selected = selected == 2,
                     onClick = { if (armed) onHide() },
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("🙈 Скрыть", color = Color(0xFFE9EEF7), fontSize = 16.sp)
-                }
+                )
                 Spacer(Modifier.height(12.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    FocusPill(onClick = { if (armed) onDismiss() }) {
-                        Text("Отмена", color = Color(0xFFE9EEF7), fontSize = 16.sp)
-                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    MenuButton(
+                        label = "Отмена",
+                        selected = selected == 3,
+                        onClick = { if (armed) onDismiss() },
+                    )
                 }
             }
         }
 
         LaunchedEffect(Unit) {
             delay(120)
-            repeat(4) {
-                runCatching { firstFocus.requestFocus() }
-                delay(100)
+            repeat(6) {
+                runCatching { rootFocus.requestFocus() }
+                delay(90)
             }
             armed = true
         }
+    }
+}
+
+@Composable
+private fun MenuButton(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (selected) Color(0x4D7FB2FF) else Color(0x14FFFFFF))
+            .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) Color(0xE6FFFFFF) else Color(0x26FFFFFF),
+                shape = RoundedCornerShape(18.dp),
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(text = label, color = Color(0xFFE9EEF7), fontSize = 16.sp)
     }
 }
