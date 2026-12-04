@@ -99,8 +99,13 @@ fun TileMenuDialog(
         }
 
         LaunchedEffect(Unit) {
-            runCatching { firstFocus.requestFocus() }
-            delay(400)
+            // Диалог подключается к окну с задержкой: пробуем несколько раз,
+            // иначе первый D-pad-клик лишь «входит» в меню, а не нажимает кнопку.
+            delay(160)
+            repeat(5) {
+                runCatching { firstFocus.requestFocus() }
+                delay(110)
+            }
             armed = true
         }
     }
