@@ -65,6 +65,7 @@ class AppRepository(private val context: Context) {
     }
 
     fun loadIcon(pkg: String): ImageBitmap? = iconCache.getOrPut(pkg) {
+        if (pkg == SMARTTUBE) return@getOrPut ru.azik.mytvlauncher.ui.YouTubeLogo.bitmap(256)
         try {
             val drawable = pm.getApplicationIcon(pkg)
             drawable.toBitmap(width = 192, height = 192).asImageBitmap()

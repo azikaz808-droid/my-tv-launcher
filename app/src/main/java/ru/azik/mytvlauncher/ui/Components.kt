@@ -169,10 +169,11 @@ fun AppTile(
                             longPressJob = scope.launch {
                                 delay(600)
                                 longPressFired = true
-                                onLongClick?.invoke()
                             }
                         }
-                        true
+                        // Не потребляем первый KeyDown: иначе combinedClickable
+                        // не получит нажатие и обычный клик по OK сломается.
+                        false
                     }
 
                     event.type == KeyEventType.KeyUp && event.key == Key.DirectionCenter -> {
@@ -180,6 +181,9 @@ fun AppTile(
                         longPressJob = null
                         if (longPressFired) {
                             longPressFired = false
+                            // Меню открываем уже после отпускания OK, иначе KeyUp
+                            // попадает в только что показанный диалог и «нажимает» его кнопку.
+                            onLongClick?.invoke()
                             true
                         } else {
                             false
@@ -259,6 +263,11 @@ private fun renderTileArt(
     width: Int = 640,
     height: Int = 330,
 ): TileArt? {
+    if (packageName == "org.smarttube.stable") {
+        val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+        YouTubeLogo.draw(Canvas(bitmap), width, height)
+        return TileArt(background = Color(0xFF0F0F0F), image = bitmap.asImageBitmap())
+    }
     val drawable = runCatching { context.packageManager.getApplicationIcon(packageName) }.getOrNull()
         ?: return null
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)

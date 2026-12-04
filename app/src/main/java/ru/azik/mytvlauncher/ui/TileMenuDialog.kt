@@ -12,7 +12,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -34,6 +37,7 @@ fun TileMenuDialog(
     onDismiss: () -> Unit,
 ) {
     val firstFocus = remember { FocusRequester() }
+    var armed by remember { mutableStateOf(false) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -66,13 +70,13 @@ fun TileMenuDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     FocusPill(
-                        onClick = onLeft,
+                        onClick = { if (armed) onLeft() },
                         modifier = Modifier.weight(1f).focusRequester(firstFocus),
                     ) {
                         Text("⬅ Влево", color = Color(0xFFE9EEF7), fontSize = 16.sp)
                     }
                     FocusPill(
-                        onClick = onRight,
+                        onClick = { if (armed) onRight() },
                         modifier = Modifier.weight(1f),
                     ) {
                         Text("Вправо ➡", color = Color(0xFFE9EEF7), fontSize = 16.sp)
@@ -80,14 +84,14 @@ fun TileMenuDialog(
                 }
                 Spacer(Modifier.height(10.dp))
                 FocusPill(
-                    onClick = onHide,
+                    onClick = { if (armed) onHide() },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text("🙈 Скрыть", color = Color(0xFFE9EEF7), fontSize = 16.sp)
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    FocusPill(onClick = onDismiss) {
+                    FocusPill(onClick = { if (armed) onDismiss() }) {
                         Text("Отмена", color = Color(0xFFE9EEF7), fontSize = 16.sp)
                     }
                 }
@@ -95,8 +99,9 @@ fun TileMenuDialog(
         }
 
         LaunchedEffect(Unit) {
-            delay(200)
             runCatching { firstFocus.requestFocus() }
+            delay(400)
+            armed = true
         }
     }
 }

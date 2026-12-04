@@ -76,10 +76,11 @@ fun AllAppsScreen(
                 AppTile(
                     title = entry.title,
                     icon = entry.icon,
+                    packageName = entry.packageName,
                     installed = true,
                     onClick = { onOpen(entry) },
                     modifier = Modifier
-                        .size(width = 240.dp, height = 146.dp)
+                        .size(width = 240.dp, height = 124.dp)
                         .then(
                             if (index == 0) Modifier.focusRequester(firstFocus) else Modifier
                         ),
