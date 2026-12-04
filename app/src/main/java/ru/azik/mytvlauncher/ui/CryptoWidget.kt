@@ -52,12 +52,16 @@ private val Down = Color(0xFFFF5C72)
 private val Muted = Color(0xFF8C96A6)
 
 @Composable
-fun CryptoWidget(snapshot: CryptoSnapshot?, modifier: Modifier = Modifier) {
+fun CryptoWidget(snapshot: CryptoSnapshot?, modifier: Modifier = Modifier, opacity: Float = 1f) {
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(26.dp))
-            .background(Brush.verticalGradient(listOf(CardTop, CardBottom)))
-            .border(1.dp, Color(0x14FFFFFF), RoundedCornerShape(26.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(CardTop.copy(alpha = opacity), CardBottom.copy(alpha = opacity)),
+                ),
+            )
+            .border(1.dp, Color(0x14FFFFFF).copy(alpha = 0.14f * opacity), RoundedCornerShape(26.dp))
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {

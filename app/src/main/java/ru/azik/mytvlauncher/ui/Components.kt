@@ -58,6 +58,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Job
@@ -140,6 +141,9 @@ fun AppTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    showLabel: Boolean = true,
+    labelSize: TextUnit = 15.sp,
+    labelBold: Boolean = false,
     vector: ImageVector? = null,
     packageName: String? = null,
     onLongClick: (() -> Unit)? = null,
@@ -151,7 +155,11 @@ fun AppTile(
     val scope = rememberCoroutineScope()
     var longPressFired by remember { mutableStateOf(false) }
     var longPressJob by remember { mutableStateOf<Job?>(null) }
-    val iconSize = if (compact) 104.dp else 132.dp
+    val iconSize = when {
+        !showLabel -> 150.dp
+        compact -> 104.dp
+        else -> 132.dp
+    }
 
     Column(
         modifier = modifier
@@ -244,16 +252,18 @@ fun AppTile(
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = title,
-            color = if (focused) TextPrimary else Color(0xCCD7E1F5),
-            fontSize = 15.sp,
-            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-        )
+        if (showLabel) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = title,
+                color = if (focused) TextPrimary else Color(0xCCD7E1F5),
+                fontSize = labelSize,
+                fontWeight = if (labelBold) FontWeight.Bold else if (focused) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 

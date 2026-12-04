@@ -69,6 +69,7 @@ data class LauncherPrefs(
     val showClock: Boolean = true,
     val showWeather: Boolean = true,
     val showCrypto: Boolean = true,
+    val widgetOpacity: Float = 1f,
 )
 
 private val WidgetHeight = 360.dp
@@ -274,10 +275,10 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (prefs.showWeather) {
-                        WeatherCard(weather, Modifier.weight(1f).height(WidgetHeight))
+                        WeatherCard(weather, Modifier.weight(1f).height(WidgetHeight), prefs.widgetOpacity)
                     }
                     if (prefs.showCrypto) {
-                        CryptoCard(crypto, Modifier.weight(1f).height(WidgetHeight))
+                        CryptoCard(crypto, Modifier.weight(1f).height(WidgetHeight), prefs.widgetOpacity)
                     }
                 }
             }
@@ -298,10 +299,11 @@ fun HomeScreen(
                         icon = entry.icon,
                         packageName = entry.packageName,
                         installed = entry.installed,
+                        showLabel = false,
                         onClick = { onOpenApp(entry) },
                         onLongClick = { menuEntry = entry },
                         modifier = Modifier
-                            .size(width = 190.dp, height = 220.dp)
+                            .size(width = 170.dp, height = 170.dp)
                             .then(if (index == 0) Modifier.focusRequester(firstFocus) else Modifier),
                     )
                 }
@@ -311,6 +313,7 @@ fun HomeScreen(
                         icon = null,
                         vector = LauncherIcons.Cast,
                         installed = true,
+                        showLabel = false,
                         onClick = {
                             val intent = context.packageManager
                                 .getLaunchIntentForPackage(AppRepository.MIRACAST)
@@ -321,7 +324,7 @@ fun HomeScreen(
                                 onToast("Ресивер трансляции не найден")
                             }
                         },
-                        modifier = Modifier.size(width = 190.dp, height = 220.dp),
+                        modifier = Modifier.size(width = 170.dp, height = 170.dp),
                     )
                 }
                 item {
@@ -330,8 +333,9 @@ fun HomeScreen(
                         icon = null,
                         vector = LauncherIcons.Grid,
                         installed = true,
+                        showLabel = false,
                         onClick = { showAllApps = true },
-                        modifier = Modifier.size(width = 190.dp, height = 220.dp),
+                        modifier = Modifier.size(width = 170.dp, height = 170.dp),
                     )
                 }
             }
@@ -453,16 +457,18 @@ private fun SquareChip(
 private fun WeatherCard(
     info: WeatherInfo?,
     modifier: Modifier = Modifier,
+    opacity: Float = 1f,
 ) {
-    WeatherWidget(info, modifier)
+    WeatherWidget(info, modifier, opacity)
 }
 
 @Composable
 private fun CryptoCard(
     snapshot: CryptoSnapshot?,
     modifier: Modifier = Modifier,
+    opacity: Float = 1f,
 ) {
-    CryptoWidget(snapshot, modifier)
+    CryptoWidget(snapshot, modifier, opacity)
 }
 
 @Composable
@@ -509,6 +515,7 @@ private fun readPrefs(context: android.content.Context): LauncherPrefs {
         showClock = prefs.getBoolean("show_clock", true),
         showWeather = prefs.getBoolean("show_weather", true),
         showCrypto = prefs.getBoolean("show_crypto", true),
+        widgetOpacity = prefs.getFloat("widget_opacity", 1f),
     )
 }
 
@@ -517,5 +524,6 @@ private fun savePrefs(context: android.content.Context, value: LauncherPrefs) {
         .putBoolean("show_clock", value.showClock)
         .putBoolean("show_weather", value.showWeather)
         .putBoolean("show_crypto", value.showCrypto)
+        .putFloat("widget_opacity", value.widgetOpacity)
         .apply()
 }

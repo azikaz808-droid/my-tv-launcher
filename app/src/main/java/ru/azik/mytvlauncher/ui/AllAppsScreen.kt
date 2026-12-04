@@ -79,9 +79,11 @@ fun AllAppsScreen(
                     packageName = entry.packageName,
                     installed = true,
                     compact = true,
+                    labelSize = 20.sp,
+                    labelBold = true,
                     onClick = { onOpen(entry) },
                     modifier = Modifier
-                        .size(width = 176.dp, height = 210.dp)
+                        .size(width = 184.dp, height = 224.dp)
                         .then(
                             if (index == 0) Modifier.focusRequester(firstFocus) else Modifier
                         ),

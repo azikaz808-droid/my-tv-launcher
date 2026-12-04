@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import ru.azik.mytvlauncher.data.AppEntry
 
 @Composable
@@ -92,6 +93,31 @@ fun SettingsDialog(
                     checked = prefs.showCrypto,
                     onChange = { onPrefsChange(prefs.copy(showCrypto = it)) },
                 )
+
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "Прозрачность виджетов",
+                    color = Color(0xFFE9EEF7),
+                    fontSize = 16.sp,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(top = 8.dp),
+                ) {
+                    FocusPill(onClick = { onPrefsChange(prefs.copy(widgetOpacity = (prefs.widgetOpacity - 0.05f).coerceIn(0.35f, 1f))) }) {
+                        Text("−", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text(
+                        text = "${(prefs.widgetOpacity * 100).roundToInt()}%",
+                        color = Color(0xFFF2F6FF),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    FocusPill(onClick = { onPrefsChange(prefs.copy(widgetOpacity = (prefs.widgetOpacity + 0.05f).coerceIn(0.35f, 1f))) }) {
+                        Text("+", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
 
                 Spacer(Modifier.height(14.dp))
                 SectionTitle("Плитки")
