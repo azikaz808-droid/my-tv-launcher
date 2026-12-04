@@ -82,22 +82,30 @@ fun TileMenuDialog(
                 if (!armed || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (event.key) {
                     Key.DirectionLeft -> {
-                        selected = if (selected == 1) 0 else (selected + 3) % 4
+                        selected = if (selected == 1) 0 else selected
                         true
                     }
 
                     Key.DirectionRight -> {
-                        selected = if (selected == 0) 1 else (selected + 1) % 4
+                        selected = if (selected == 0) 1 else selected
                         true
                     }
 
                     Key.DirectionUp -> {
-                        selected = (selected + 3) % 4
+                        selected = when (selected) {
+                            3 -> 2
+                            2 -> 0
+                            else -> selected
+                        }
                         true
                     }
 
                     Key.DirectionDown -> {
-                        selected = (selected + 1) % 4
+                        selected = when (selected) {
+                            0, 1 -> 2
+                            2 -> 3
+                            else -> selected
+                        }
                         true
                     }
 
