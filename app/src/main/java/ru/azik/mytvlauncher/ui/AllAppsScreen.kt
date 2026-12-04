@@ -52,13 +52,13 @@ fun AllAppsScreen(
             .padding(horizontal = 56.dp, vertical = 36.dp),
     ) {
         Text(
-            text = "Все приложения",
+            text = "Р’СЃРµ РїСЂРёР»РѕР¶РµРЅРёСЏ",
             color = Color(0xFFF2F5FA),
             fontSize = 34.sp,
             fontWeight = FontWeight.SemiBold,
         )
         Text(
-            text = "${apps.size} приложений",
+            text = "${apps.size} РїСЂРёР»РѕР¶РµРЅРёР№",
             color = Color(0x99D7E1F5),
             fontSize = 14.sp,
             modifier = Modifier.padding(top = 4.dp),
@@ -78,9 +78,10 @@ fun AllAppsScreen(
                     icon = entry.icon,
                     packageName = entry.packageName,
                     installed = true,
+                    compact = true,
                     onClick = { onOpen(entry) },
                     modifier = Modifier
-                        .size(width = 240.dp, height = 124.dp)
+                        .size(width = 176.dp, height = 210.dp)
                         .then(
                             if (index == 0) Modifier.focusRequester(firstFocus) else Modifier
                         ),
@@ -89,3 +90,4 @@ fun AllAppsScreen(
         }
     }
 }
+

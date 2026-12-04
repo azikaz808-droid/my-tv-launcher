@@ -28,6 +28,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -53,6 +56,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -93,7 +97,7 @@ fun GlassSurface(
     }
 }
 
-/** Кнопка с заметной рамкой и подложкой при фокусе — чтобы D-pad было видно на ТВ. */
+/** РљРЅРѕРїРєР° СЃ Р·Р°РјРµС‚РЅРѕР№ СЂР°РјРєРѕР№ Рё РїРѕРґР»РѕР¶РєРѕР№ РїСЂРё С„РѕРєСѓСЃРµ вЂ” С‡С‚РѕР±С‹ D-pad Р±С‹Р»Рѕ РІРёРґРЅРѕ РЅР° РўР’. */
 @Composable
 fun FocusPill(
     onClick: () -> Unit,
@@ -141,25 +145,23 @@ fun AppTile(
     onLongClick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    val art = remember(packageName) {
-        packageName?.let { renderTileArt(context, it) }
-    }
+    val roundIcon = remember(packageName) { packageName?.let { loadRoundIcon(context, it) } }
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val scope = rememberCoroutineScope()
     var longPressFired by remember { mutableStateOf(false) }
     var longPressJob by remember { mutableStateOf<Job?>(null) }
+    val iconSize = if (compact) 104.dp else 132.dp
 
-    GlassSurface(
+    Column(
         modifier = modifier
             .scale(
                 animateFloatAsState(
-                    targetValue = if (focused) 1.03f else 1f,
+                    targetValue = if (focused) 1.05f else 1f,
                     animationSpec = tween(160),
                     label = "tileScale",
                 ).value,
             )
-            .clip(RoundedCornerShape(26.dp))
             .onPreviewKeyEvent { event ->
                 if (!installed) return@onPreviewKeyEvent false
                 when {
@@ -171,8 +173,6 @@ fun AppTile(
                                 longPressFired = true
                             }
                         }
-                        // Не потребляем первый KeyDown: иначе combinedClickable
-                        // не получит нажатие и обычный клик по OK сломается.
                         false
                     }
 
@@ -181,8 +181,6 @@ fun AppTile(
                         longPressJob = null
                         if (longPressFired) {
                             longPressFired = false
-                            // Меню открываем уже после отпускания OK, иначе KeyUp
-                            // попадает в только что показанный диалог и «нажимает» его кнопку.
                             onLongClick?.invoke()
                             true
                         } else {
@@ -201,18 +199,26 @@ fun AppTile(
                 onLongClick = onLongClick,
                 onClick = onClick,
             ),
-        focused = focused,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .background(art?.background ?: Color(0xFF141A24)),
+                .size(iconSize)
+                .clip(CircleShape)
+                .background(roundIcon?.background ?: Color(0xFF141A24))
+                .border(
+                    width = if (focused) 3.dp else 1.dp,
+                    color = if (focused) Color(0xFFFFFFFF) else Color(0x26FFFFFF),
+                    shape = CircleShape,
+                ),
+            contentAlignment = Alignment.Center,
         ) {
             when {
-                art != null -> Image(
-                    bitmap = art.image,
+                roundIcon != null -> Image(
+                    bitmap = roundIcon.image,
                     contentDescription = title,
-                    contentScale = ContentScale.FillBounds,
+                    contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
 
@@ -220,18 +226,14 @@ fun AppTile(
                     imageVector = vector,
                     contentDescription = title,
                     tint = TextPrimary,
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .fillMaxHeight(0.46f)
-                        .fillMaxWidth(0.32f),
+                    modifier = Modifier.fillMaxSize(0.46f),
                 )
 
                 else -> Text(
                     text = title.take(1),
                     color = TextPrimary,
-                    fontSize = if (compact) 28.sp else 40.sp,
+                    fontSize = if (compact) 30.sp else 40.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.align(Alignment.Center),
                 )
             }
             if (!installed) {
@@ -241,72 +243,44 @@ fun AppTile(
                         .background(Color(0xB3060A12)),
                 )
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .border(
-                        width = if (focused) 2.dp else 1.dp,
-                        color = if (focused) Color(0xCCFFFFFF) else Color(0x1AFFFFFF),
-                        shape = RoundedCornerShape(26.dp),
-                    ),
-            )
         }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = title,
+            color = if (focused) TextPrimary else Color(0xCCD7E1F5),
+            fontSize = 15.sp,
+            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
-private class TileArt(val image: ImageBitmap, val background: Color)
+private class RoundIcon(val image: ImageBitmap, val background: Color)
 
-/** Рисует иконку приложения «во всю плитку»: фон adaptive-иконки на весь прямоугольник, логотип по центру. */
-private fun renderTileArt(
+/** Круглая иконка приложения в стиле Google TV: adaptive-иконка, залитая в квадрат. */
+private fun loadRoundIcon(
     context: Context,
     packageName: String,
-    width: Int = 640,
-    height: Int = 330,
-): TileArt? {
-    if (packageName == "org.smarttube.stable") {
-        val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
-        YouTubeLogo.draw(Canvas(bitmap), width, height)
-        return TileArt(background = Color(0xFF0F0F0F), image = bitmap.asImageBitmap())
-    }
+    size: Int = 256,
+): RoundIcon? {
     val drawable = runCatching { context.packageManager.getApplicationIcon(packageName) }.getOrNull()
         ?: return null
-    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
-    if (drawable is AdaptiveIconDrawable) {
-        drawable.background?.let { layer ->
-            layer.setBounds(0, 0, width, height)
-            layer.draw(canvas)
-        }
-        drawable.foreground?.let { layer ->
-            val side = height
-            val left = (width - side) / 2
-            layer.setBounds(left, 0, left + side, height)
-            layer.draw(canvas)
-        }
-    } else {
-        val drawableWidth = drawable.intrinsicWidth.takeIf { it > 0 } ?: width
-        val drawableHeight = drawable.intrinsicHeight.takeIf { it > 0 } ?: height
-        val scale = maxOf(width.toFloat() / drawableWidth, height.toFloat() / drawableHeight)
-        val scaledWidth = (drawableWidth * scale).toInt()
-        val scaledHeight = (drawableHeight * scale).toInt()
-        drawable.setBounds(
-            (width - scaledWidth) / 2,
-            (height - scaledHeight) / 2,
-            (width + scaledWidth) / 2,
-            (height + scaledHeight) / 2,
-        )
-        drawable.draw(canvas)
-    }
+    drawable.setBounds(0, 0, size, size)
+    drawable.draw(canvas)
 
     var red = 0L
     var green = 0L
     var blue = 0L
     var count = 0
-    val step = maxOf(1, width / 32)
+    val step = maxOf(1, size / 32)
     var y = 0
-    while (y < height) {
+    while (y < size) {
         var x = 0
-        while (x < width) {
+        while (x < size) {
             val color = bitmap.getPixel(x, y)
             if (color ushr 24 > 160) {
                 red += (color shr 16) and 0xFF
@@ -323,7 +297,7 @@ private fun renderTileArt(
     } else {
         Color((red / count).toInt(), (green / count).toInt(), (blue / count).toInt())
     }
-    return TileArt(bitmap.asImageBitmap(), background)
+    return RoundIcon(bitmap.asImageBitmap(), background)
 }
 
 @Composable
