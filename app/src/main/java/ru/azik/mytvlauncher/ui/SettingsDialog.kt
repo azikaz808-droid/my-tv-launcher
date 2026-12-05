@@ -93,6 +93,11 @@ fun SettingsDialog(
                     checked = prefs.showCrypto,
                     onChange = { onPrefsChange(prefs.copy(showCrypto = it)) },
                 )
+                ToggleRow(
+                    title = "Спорт (футбол, лыжи, биатлон)",
+                    checked = prefs.showSport,
+                    onChange = { onPrefsChange(prefs.copy(showSport = it)) },
+                )
 
                 Spacer(Modifier.height(10.dp))
                 Text(

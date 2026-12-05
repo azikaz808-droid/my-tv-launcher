@@ -1,0 +1,48 @@
+package ru.azik.mytvlauncher.data
+
+import android.util.Log
+
+/**
+ * Прямые shell-команды через root.
+ *
+ * На прошивке X96 (Amlogic, Android 14) `su` собран из toolbox и НЕ понимает `-c`:
+ *   su -c id        → su: invalid uid/gid '-c'
+ *   su 0 id         → uid=0(root)          <-- рабочий синтаксис
+ * Поэтому везде передаём uid первым аргументом.
+ */
+object ShellActions {
+
+    private const val TAG = "ShellActions"
+    const val SU = "su"
+    const val ROOT_UID = "0"
+
+    fun run(vararg command: String): Boolean = runWithTimeout(4_000L, *command)
+
+    fun runWithTimeout(timeoutMs: Long, vararg command: String): Boolean = try {
+        val process = ProcessBuilder(*command)
+            .redirectErrorStream(true)
+            .start()
+        val finished = process.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        if (!finished) {
+            process.destroyForcibly()
+            Log.w(TAG, "timeout: ${command.joinToString(" ")}")
+            false
+        } else {
+            val code = process.exitValue()
+            if (code != 0) Log.w(TAG, "exit $code: ${command.joinToString(" ")}")
+            code == 0
+        }
+    } catch (error: Exception) {
+        Log.w(TAG, "failed: ${command.joinToString(" ")}", error)
+        false
+    }
+
+    fun runRoot(vararg command: String): Boolean = run(SU, ROOT_UID, *command)
+
+    /** KEYCODE_* через root — работает поверх любых приложений. */
+    fun keyEvent(code: Int): Boolean = runRoot("input", "keyevent", code.toString())
+
+    fun powerOff(): Boolean = runWithTimeout(8_000L, SU, ROOT_UID, "reboot", "-p")
+
+    fun reboot(): Boolean = runWithTimeout(8_000L, SU, ROOT_UID, "reboot")
+}

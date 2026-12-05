@@ -2,6 +2,8 @@ package ru.azik.mytvlauncher.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
@@ -212,6 +214,44 @@ object LauncherIcons {
                 horizontalLineTo(21f)
                 verticalLineTo(21f)
                 horizontalLineTo(14f)
+                close()
+            }
+        }
+    }
+
+    /** Кнопка выключения: разомкнутое кольцо и вертикальный шток. */
+    val Power: ImageVector by lazy {
+        vector("power") {
+            path(
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 2.1f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(12f, 2.8f)
+                lineTo(12f, 11.4f)
+                moveTo(7.4f, 5.9f)
+                arcTo(6.6f, 6.6f, 0f, true, false, 16.6f, 5.9f)
+            }
+        }
+    }
+
+    /** Кнопка перезагрузки: дуга почти по кругу + указатель направления. */
+    val Reboot: ImageVector by lazy {
+        vector("reboot") {
+            path(
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 2.1f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(6.6f, 8.4f)
+                arcTo(6.6f, 6.6f, 0f, true, true, 17.4f, 8.4f)
+            }
+            path(fill = SolidColor(Color.White)) {
+                moveTo(19.2f, 4.6f)
+                lineTo(19.2f, 11.2f)
+                lineTo(13.4f, 8f)
                 close()
             }
         }

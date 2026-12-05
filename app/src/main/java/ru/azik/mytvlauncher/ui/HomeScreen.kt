@@ -48,13 +48,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import ru.azik.mytvlauncher.data.AppEntry
 import ru.azik.mytvlauncher.data.AppRepository
 import ru.azik.mytvlauncher.data.CryptoProvider
 import ru.azik.mytvlauncher.data.CryptoSnapshot
 import ru.azik.mytvlauncher.data.NetworkKind
 import ru.azik.mytvlauncher.data.NetworkStatus
+import ru.azik.mytvlauncher.data.ShellActions
+import ru.azik.mytvlauncher.data.SportsProvider
+import ru.azik.mytvlauncher.data.SportsSnapshot
 import ru.azik.mytvlauncher.data.TilePrefs
 import ru.azik.mytvlauncher.data.WallpaperProvider
 import ru.azik.mytvlauncher.data.WeatherInfo
@@ -69,10 +74,15 @@ data class LauncherPrefs(
     val showClock: Boolean = true,
     val showWeather: Boolean = true,
     val showCrypto: Boolean = true,
+    val showSport: Boolean = true,
     val widgetOpacity: Float = 1f,
 )
 
-private val WidgetHeight = 360.dp
+/** Высота виджетного ряда: три симметричных виджета. */
+private val WidgetHeight = 336.dp
+
+/** Плитка приложений: 136dp вместо 170dp (−20%). */
+private val TileSize = 136.dp
 
 @Composable
 fun HomeScreen(
@@ -95,6 +105,7 @@ fun HomeScreen(
     var weather by remember { mutableStateOf(WeatherProvider.cached(context)) }
     var crypto by remember { mutableStateOf(CryptoProvider.cached(context)) }
     var network by remember { mutableStateOf(NetworkStatus.read(context)) }
+    var sports by remember { mutableStateOf(SportsProvider.cached(context)) }
     var now by remember { mutableStateOf(Date()) }
     var showAllApps by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -171,18 +182,19 @@ fun HomeScreen(
             delay(20_000)
         }
     }
-    // Погода и крипта
+    // Погода, крипта и спорт: первая загрузка + каждые 10 минут (сеть — только в IO)
     LaunchedEffect(Unit) {
-        if (WeatherProvider.isStale(weather)) {
-            WeatherProvider.fetch(context)?.let { weather = it }
+        suspend fun refresh() {
+            if (WeatherProvider.isStale(weather)) {
+                withContext(Dispatchers.IO) { WeatherProvider.fetch(context) }?.let { weather = it }
+            }
+            withContext(Dispatchers.IO) { CryptoProvider.fetch(context) }?.let { crypto = it }
+            withContext(Dispatchers.IO) { SportsProvider.fetch(context) }?.let { sports = it }
         }
-        if (CryptoProvider.isStale(crypto)) {
-            CryptoProvider.fetch(context)?.let { crypto = it }
-        }
+        refresh()
         while (true) {
             delay(10 * 60_000)
-            WeatherProvider.fetch(context)?.let { weather = it }
-            CryptoProvider.fetch(context)?.let { crypto = it }
+            refresh()
         }
     }
 
@@ -264,11 +276,27 @@ fun HomeScreen(
                 ) { onOpenWifi() }
                 Spacer(Modifier.width(12.dp))
                 SquareChip(LauncherIcons.Gear, tint = Color(0xFFF4F8FF)) { showSettings = true }
+                Spacer(Modifier.width(12.dp))
+                SquareChip(LauncherIcons.Power, tint = Color(0xFFFF9C8C)) {
+                    if (ShellActions.powerOff()) {
+                        onToast("Выключаю приставку…")
+                    } else {
+                        onToast("Нет root — выключение недоступно")
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                SquareChip(LauncherIcons.Reboot, tint = Color(0xFFA8D4FF)) {
+                    if (ShellActions.reboot()) {
+                        onToast("Перезагружаю…")
+                    } else {
+                        onToast("Нет root — перезагрузка недоступна")
+                    }
+                }
             }
 
             Spacer(Modifier.height(14.dp))
 
-            if (prefs.showWeather || prefs.showCrypto) {
+            if (prefs.showWeather || prefs.showCrypto || prefs.showSport) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
@@ -279,6 +307,9 @@ fun HomeScreen(
                     }
                     if (prefs.showCrypto) {
                         CryptoCard(crypto, Modifier.weight(1f).height(WidgetHeight), prefs.widgetOpacity)
+                    }
+                    if (prefs.showSport) {
+                        SportsWidget(sports, Modifier.weight(1f).height(WidgetHeight), prefs.widgetOpacity)
                     }
                 }
             }
@@ -303,7 +334,7 @@ fun HomeScreen(
                         onClick = { onOpenApp(entry) },
                         onLongClick = { menuEntry = entry },
                         modifier = Modifier
-                            .size(width = 170.dp, height = 170.dp)
+                            .size(width = TileSize, height = TileSize)
                             .then(if (index == 0) Modifier.focusRequester(firstFocus) else Modifier),
                     )
                 }
@@ -324,7 +355,7 @@ fun HomeScreen(
                                 onToast("Ресивер трансляции не найден")
                             }
                         },
-                        modifier = Modifier.size(width = 170.dp, height = 170.dp),
+                        modifier = Modifier.size(width = TileSize, height = TileSize),
                     )
                 }
                 item {
@@ -335,7 +366,7 @@ fun HomeScreen(
                         installed = true,
                         showLabel = false,
                         onClick = { showAllApps = true },
-                        modifier = Modifier.size(width = 170.dp, height = 170.dp),
+                        modifier = Modifier.size(width = TileSize, height = TileSize),
                     )
                 }
             }
@@ -515,6 +546,7 @@ private fun readPrefs(context: android.content.Context): LauncherPrefs {
         showClock = prefs.getBoolean("show_clock", true),
         showWeather = prefs.getBoolean("show_weather", true),
         showCrypto = prefs.getBoolean("show_crypto", true),
+        showSport = prefs.getBoolean("show_sport", true),
         widgetOpacity = prefs.getFloat("widget_opacity", 1f),
     )
 }
@@ -524,6 +556,7 @@ private fun savePrefs(context: android.content.Context, value: LauncherPrefs) {
         .putBoolean("show_clock", value.showClock)
         .putBoolean("show_weather", value.showWeather)
         .putBoolean("show_crypto", value.showCrypto)
+        .putBoolean("show_sport", value.showSport)
         .putFloat("widget_opacity", value.widgetOpacity)
         .apply()
 }

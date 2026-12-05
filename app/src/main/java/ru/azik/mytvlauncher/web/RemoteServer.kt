@@ -252,10 +252,14 @@ class RemoteServer(
     companion object {
         const val DEFAULT_PORT = 8080
 
-        /** `input keyevent` работает только из shell/root — пробуем su, затем прямой вызов. */
+        /**
+         * На прошивке X96 `su` из toolbox не понимает `-c`: корректно `su 0 input keyevent N`.
+         * Порядок попыток: root через `su 0`, затем прямой вызов (работает только внутри лаунчера).
+         */
         fun keyEvent(code: Int): Boolean {
             val commands = listOf(
-                arrayOf("su", "-c", "input keyevent $code"),
+                arrayOf("su", "0", "input", "keyevent", code.toString()),
+                arrayOf("su", "root", "input", "keyevent", code.toString()),
                 arrayOf("input", "keyevent", code.toString()),
             )
             for (command in commands) {
@@ -330,7 +334,7 @@ background:rgba(20,30,45,.9);border:1px solid rgba(255,255,255,.12);font-size:13
 <button onclick="k(21)">◀</button><button onclick="k(23)">OK</button><button onclick="k(22)">▶</button>
 <div class="sp"></div><button onclick="k(20)">▼</button><div class="sp"></div>
 </div>
-<div class="hint">Стрелки/OK в приложениях без root не работают — используйте курсор ниже.</div>
+<div class="hint">Стрелки и OK идут через root (su 0 input keyevent) — работают поверх любого приложения.</div>
 
 <h2>Курсор</h2>
 <div class="cur">
@@ -358,9 +362,6 @@ background:rgba(20,30,45,.9);border:1px solid rgba(255,255,255,.12);font-size:13
 <button class="wide" onclick="h('/home')">⌂ Домой</button>
 <div class="row">
 <button onclick="h('/vol?d=-1')">🔉 Тише</button><button onclick="h('/vol?d=1')">🔊 Громче</button>
-</div>
-<div class="row">
-<button onclick="k(85)">⏯ Пауза</button><button onclick="k(3)">⌂ Home</button>
 </div>
 <div id="status"></div></div>
 <script>

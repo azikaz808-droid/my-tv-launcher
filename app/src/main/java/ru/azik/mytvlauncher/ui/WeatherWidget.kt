@@ -6,9 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -27,400 +24,422 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ru.azik.mytvlauncher.data.DayForecast
 import ru.azik.mytvlauncher.data.WeatherInfo
-import ru.azik.mytvlauncher.data.WeatherProvider
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.sin
 
 enum class WeatherKind { CLEAR, CLOUDS, RAIN, SNOW, THUNDER, FOG }
 
 fun kindOf(code: Int?): WeatherKind = when (code ?: -1) {
     0, 1 -> WeatherKind.CLEAR
-    2, 3 -> WeatherKind.CLOUDS
-    45, 48 -> WeatherKind.FOG
-    in 51..67 -> WeatherKind.RAIN
-    in 71..77 -> WeatherKind.SNOW
-    80, 81, 82 -> WeatherKind.RAIN
-    85, 86 -> WeatherKind.SNOW
-    in 95..99 -> WeatherKind.THUNDER
-    else -> WeatherKind.CLOUDS
+    2, 3, 45, 48 -> WeatherKind.CLOUDS
+    51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82 -> WeatherKind.RAIN
+    71, 73, 75, 77, 85, 86 -> WeatherKind.SNOW
+    95, 96, 99 -> WeatherKind.THUNDER
+    else -> WeatherKind.FOG
 }
 
-private val PALETTES = mapOf(
-    WeatherKind.CLEAR to listOf(0xFF1E4F96, 0xFF3F7EC9, 0xFF8FB9E2, 0xFFF0B268),
-    WeatherKind.CLOUDS to listOf(0xFF23384F, 0xFF33506B, 0xFF4A6A85, 0xFF6E889B),
-    WeatherKind.RAIN to listOf(0xFF1B2430, 0xFF27323D, 0xFF34434F, 0xFF46555F),
-    WeatherKind.SNOW to listOf(0xFF101D33, 0xFF22395C, 0xFF3C5A80, 0xFF5B7492),
-    WeatherKind.THUNDER to listOf(0xFF141A22, 0xFF1E2733, 0xFF2A3644, 0xFF3A4652),
-    WeatherKind.FOG to listOf(0xFF5B656E, 0xFF79828A, 0xFF9AA3A9, 0xFFC3C8CC),
+private data class Scene(
+    val skyTop: Long,
+    val skyMid: Long,
+    val skyBottom: Long,
+    val sun: Long,
+    val cloudLight: Long,
+    val cloudShadow: Long,
+    val mountainFar: Long,
+    val mountainNear: Long,
 )
 
-@Composable
-fun WeatherWidget(info: WeatherInfo?, modifier: Modifier = Modifier, opacity: Float = 1f) {
-    val kind = remember(info?.code) { kindOf(info?.code) }
-    Box(modifier = modifier.clip(RoundedCornerShape(26.dp))) {
-        WeatherScene(kind, Modifier.fillMaxSize().alpha(opacity))
-        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Header(info, kind)
-            Spacer(Modifier.height(2.dp))
-            Hero(info)
-            Spacer(Modifier.height(14.dp))
-            Days(info)
-            Spacer(Modifier.weight(1f))
-            Metrics(info)
-        }
-    }
-}
+private val PALETTES = mapOf(
+    WeatherKind.CLEAR to Scene(
+        0xFF2E7DD1, 0xFF6FB4E8, 0xFFBDE3F7, 0xFFFFE9A8,
+        0xFFFFFFFF, 0xCCB9C9DA, 0xFF4A6E9E, 0xFF2B4A73,
+    ),
+    WeatherKind.CLOUDS to Scene(
+        0xFF4B6C8C, 0xFF7E9DB6, 0xFFC2D3DE, 0xFFF2F6FA,
+        0xFFF7FAFC, 0xD294A6B6, 0xFF4E6178, 0xFF31404F,
+    ),
+    WeatherKind.RAIN to Scene(
+        0xFF22384C, 0xFF3E5A72, 0xFF6F8898, 0xFFD8E4EC,
+        0xFFB9C9D4, 0xE06F8493, 0xFF3A4E60, 0xFF233240,
+    ),
+    WeatherKind.SNOW to Scene(
+        0xFF42607F, 0xFF7392B0, 0xFFC6DAEA, 0xFFF6FAFF,
+        0xFFFFFFFF, 0xD9B7CBDD, 0xFF5C7896, 0xFF3B5470,
+    ),
+    WeatherKind.THUNDER to Scene(
+        0xFF141B2B, 0xFF2B3648, 0xFF4C5A6E, 0xFFDCE4EE,
+        0xFF9FB0C2, 0xE0657588, 0xFF2B3546, 0xFF1A222F,
+    ),
+    WeatherKind.FOG to Scene(
+        0xFF5B6B7A, 0xFF8C9AA6, 0xFFCFD8DF, 0xFFE9EFF4,
+        0xFFCBD5DD, 0xD99AA8B4, 0xFF5E6C79, 0xFF424E59,
+    ),
+)
+
+private val DaysHeight = 74.dp
 
 @Composable
-private fun Header(info: WeatherInfo?, kind: WeatherKind) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("📍", fontSize = 13.sp)
-        Text(
-            text = "Смоленск",
-            color = Color.White,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 5.dp),
-        )
-        Spacer(Modifier.weight(1f))
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(Color(0x33FFFFFF))
-                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(50))
-                .padding(horizontal = 10.dp, vertical = 5.dp),
-        ) {
-            Text(
-                text = (info?.symbol ?: "") + "  " + labelFor(kind),
-                color = Color.White,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-    }
-}
+fun WeatherWidget(
+    info: WeatherInfo?,
+    modifier: Modifier = Modifier,
+    opacity: Float = 1f,
+) {
+    val kind = kindOf(info?.code)
+    val scene = PALETTES[kind] ?: PALETTES.getValue(WeatherKind.CLOUDS)
+    val days = info?.days.orEmpty().take(7)
 
-@Composable
-private fun Hero(info: WeatherInfo?) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(info?.symbol ?: "🌡", fontSize = 40.sp)
-        Text(
-            text = if (info != null) "${info.temp}°" else "--°",
-            color = Color.White,
-            fontSize = 62.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 10.dp),
-        )
-        Spacer(Modifier.weight(1f))
-        Column(horizontalAlignment = Alignment.End) {
-            Text("ОЩУЩАЕТСЯ", color = Color(0xBBFFFFFF), fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
-            Text(
-                text = if (info != null) "${info.feelsLike}°" else "—",
-                color = Color.White,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-    }
-}
-
-@Composable
-private fun Days(info: WeatherInfo?) {
-    val days = info?.days?.take(7).orEmpty()
-    if (days.isEmpty()) return
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(26.dp))
+            .background(Color(0xFF10151F))
     ) {
-        days.forEachIndexed { index, day ->
-            val today = index == 0
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (today) Color(0x33FFFFFF) else Color.Transparent)
-                    .border(
-                        width = 1.dp,
-                        color = if (today) Color(0x33FFFFFF) else Color.Transparent,
-                        shape = RoundedCornerShape(10.dp),
+        WeatherScene(kind, scene, opacity)
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 18.dp, vertical = 14.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("📍", fontSize = 14.sp)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "Смоленск",
+                    color = Color(0xFFF3F8FF),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "${info?.symbol ?: "☁"} ${info?.description ?: "нет данных"}",
+                    color = Color(0xE6EAF2FA),
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0x33FFFFFF))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = if (info == null) "—" else "${info.temp}°",
+                    color = Color(0xFFFDFEFF),
+                    fontSize = 58.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.padding(bottom = 10.dp)) {
+                    Text(
+                        text = "ОЩУЩАЕТСЯ",
+                        color = Color(0x99EAF2FA),
+                        fontSize = 9.sp,
                     )
-                    .padding(vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    Text(
+                        text = if (info == null) "—" else "${info.feelsLike}°",
+                        color = Color(0xFFFDFEFF),
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            if (days.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(DaysHeight),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    days.forEach { day ->
+                        DayColumn(day, highlight = day === days.first())
+                    }
+                }
+            }
+
+            Spacer(Modifier.weight(1f))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xCC0C121B))
+                    .padding(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
-                Text(
-                    text = day.label,
-                    color = if (today) Color(0xFFFFD069) else Color(0xCCFFFFFF),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(day.symbol, fontSize = 20.sp, modifier = Modifier.padding(vertical = 1.dp))
-                Text(
-                    text = "${day.tMax}°",
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text("${day.tMin}°", color = Color(0xAAFFFFFF), fontSize = 11.sp)
+                Metric("💧", "влажность", info?.let { "${it.humidity}%" } ?: "—")
+                Metric("💨", "ветер", info?.let { "${it.windSpeed} м/с" } ?: "—")
+                Metric("🧭", "давление", info?.let { "${it.pressureMmHg} мм" } ?: "—")
+                Metric("☂", "осадки", info?.days?.firstOrNull()?.let { "${it.precipProb}%" } ?: "—")
             }
         }
     }
 }
 
 @Composable
-private fun Metrics(info: WeatherInfo?) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+private fun DayColumn(day: DayForecast, highlight: Boolean) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .width(49.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (highlight) Color(0x33FFFFFF) else Color.Transparent)
+            .padding(vertical = 6.dp)
     ) {
-        Metric("💧", "ВЛАЖНОСТЬ", "${info?.humidity ?: 0}%")
-        Metric("💨", "ВЕТЕР", "${info?.windSpeed ?: 0} м/с")
-        Metric("🧭", "ДАВЛЕНИЕ", "${info?.pressureMmHg ?: 0} мм", tint = Color(0xFFFFD069))
-        Metric("☂", "ОСАДКИ", "${info?.days?.firstOrNull()?.precipProb ?: 0}%", tint = Color(0xFFFF9ED2))
+        Text(
+            text = if (highlight) "сегодня" else day.label,
+            color = if (highlight) Color(0xFFFFE08A) else Color(0xCCEAF2FA),
+            fontSize = 10.sp,
+        )
+        Text(text = day.symbol, fontSize = 18.sp)
+        Text(
+            text = "${day.tMax}°",
+            color = Color(0xFFFDFEFF),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(text = "${day.tMin}°", color = Color(0x99EAF2FA), fontSize = 10.sp)
     }
 }
 
 @Composable
-private fun Metric(icon: String, caption: String, value: String, tint: Color = Color(0xFFBFE3FF)) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(icon, fontSize = 13.sp)
-        Column(modifier = Modifier.padding(start = 4.dp)) {
-            Text(caption, color = Color(0xAAFFFFFF), fontSize = 8.sp, fontWeight = FontWeight.SemiBold)
-            Text(value, color = tint, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        }
+private fun Metric(icon: String, label: String, value: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(vertical = 7.dp)) {
+        Text(text = icon, fontSize = 12.sp)
+        Text(text = value, color = Color(0xFFFDFEFF), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(text = label, color = Color(0x8FEAF2FA), fontSize = 8.sp)
     }
 }
 
-private fun labelFor(kind: WeatherKind): String = when (kind) {
-    WeatherKind.CLEAR -> "Ясно"
-    WeatherKind.CLOUDS -> "Облачно"
-    WeatherKind.RAIN -> "Дождь"
-    WeatherKind.SNOW -> "Снег"
-    WeatherKind.THUNDER -> "Гроза"
-    WeatherKind.FOG -> "Туман"
-}
-
 @Composable
-private fun WeatherScene(kind: WeatherKind, modifier: Modifier = Modifier) {
+private fun WeatherScene(kind: WeatherKind, scene: Scene, opacity: Float) {
     val transition = rememberInfiniteTransition(label = "weather")
     val drift by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(90_000, easing = LinearEasing)),
+        animationSpec = infiniteRepeatable(tween(26_000, easing = LinearEasing), RepeatMode.Restart),
         label = "drift",
     )
     val fall by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(9_000, easing = LinearEasing)),
+        animationSpec = infiniteRepeatable(tween(7_000, easing = LinearEasing), RepeatMode.Restart),
         label = "fall",
     )
     val pulse by transition.animateFloat(
-        initialValue = 0.72f,
+        initialValue = 0.86f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(7_000), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(5_000, easing = LinearEasing), RepeatMode.Reverse),
         label = "pulse",
     )
     val flash by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(11_000, easing = LinearEasing)),
+        animationSpec = infiniteRepeatable(tween(13_000, easing = LinearEasing), RepeatMode.Restart),
         label = "flash",
     )
-    Canvas(modifier = modifier) { drawScene(kind, drift, fall, pulse, flash) }
+    val kindRef = remember(kind) { kind }
+    val sceneRef = remember(scene) { scene }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .drawBehind { drawScene(kindRef, sceneRef, drift, fall, pulse, flash, opacity) }
+    )
 }
 
-private fun DrawScope.drawScene(kind: WeatherKind, drift: Float, fall: Float, pulse: Float, flash: Float) {
-    val palette = PALETTES[kind] ?: PALETTES[WeatherKind.CLOUDS]!!
+private fun DrawScope.drawScene(
+    kind: WeatherKind,
+    scene: Scene,
+    drift: Float,
+    fall: Float,
+    pulse: Float,
+    flash: Float,
+    opacity: Float,
+) {
+    val w = size.width
+    val h = size.height
+
     drawRect(
-        brush = Brush.verticalGradient(
-            colors = palette.map { Color(it) },
-            startY = 0f,
-            endY = size.height,
-        ),
+        Brush.verticalGradient(
+            listOf(Color(scene.skyTop), Color(scene.skyMid), Color(scene.skyBottom)),
+        )
     )
 
-    when (kind) {
-        WeatherKind.CLEAR -> {
-            val center = Offset(size.width * 0.84f, size.height * 0.16f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0x66FFE7B0),
-                        Color(0x33FFD08A),
-                        Color.Transparent,
-                    ),
-                    center = center,
-                    radius = size.width * 0.55f,
-                ),
-                radius = size.width * 0.55f,
-                center = center,
-                alpha = pulse,
-            )
-            drawCircle(Color(0xFFFFE9B8), radius = size.width * 0.045f, center = center, alpha = 0.9f)
-        }
-
-        WeatherKind.SNOW -> {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0x33DCEBFF), Color.Transparent),
-                    center = Offset(size.width * 0.22f, size.height * 0.2f),
-                    radius = size.width * 0.5f,
-                ),
-                radius = size.width * 0.5f,
-                center = Offset(size.width * 0.22f, size.height * 0.2f),
-                alpha = pulse * 0.6f,
-            )
-        }
-
-        WeatherKind.THUNDER -> if (flash > 0.965f) {
-            drawRect(Color(0x66E8F4FF))
-        }
-
-        else -> Unit
-    }
-
-    // Облака: мягкие радиальные пятна, медленно дрейфуют.
-    val cloudAlpha = when (kind) {
-        WeatherKind.CLEAR -> 0.10f
-        WeatherKind.CLOUDS -> 0.20f
-        WeatherKind.RAIN, WeatherKind.THUNDER -> 0.22f
-        WeatherKind.FOG -> 0.10f
-        WeatherKind.SNOW -> 0.14f
-    }
-    for (i in 0 until 3) {
-        val cx = ((drift * 1.5f + i * 0.37f) % 1.5f - 0.25f) * size.width
-        val cy = size.height * (0.10f + i * 0.06f)
-        val rx = size.width * (0.32f + i * 0.06f)
-        val ry = size.height * (0.13f + i * 0.02f)
-        drawOval(
+    if (kind == WeatherKind.CLEAR || kind == WeatherKind.CLOUDS) {
+        val sunX = w * 0.86f
+        val sunY = h * 0.15f
+        val radius = h * 0.068f * (0.96f + 0.04f * pulse)
+        drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(
-                    Color(0xFFFFFFFF).copy(alpha = cloudAlpha),
-                    Color(0xFFFFFFFF).copy(alpha = cloudAlpha * 0.45f),
-                    Color.Transparent,
-                ),
-                center = Offset(cx, cy),
-                radius = rx,
+                listOf(Color(0x66FFE9A8), Color(0x22FFD36E), Color.Transparent),
+                center = Offset(sunX, sunY),
+                radius = radius * 2.8f,
             ),
-            topLeft = Offset(cx - rx, cy - ry),
-            size = Size(rx * 2f, ry * 2f),
+            radius = radius * 2.8f,
+            center = Offset(sunX, sunY),
         )
-    }
-
-    // Осадки.
-    if (kind == WeatherKind.SNOW) {
-        for (i in 0 until 46) {
-            val speed = 0.55f + hash(i, 1) * 0.9f
-            val phase = hash(i, 2)
-            val y = ((fall * speed + phase) % 1f) * size.height
-            val baseX = hash(i, 3) * size.width
-            val sway = sin((fall * 2f + phase) * 2f * PI.toFloat()) * size.width * 0.02f
-            val x = baseX + sway
-            val r = 1.2f + hash(i, 4) * 1.9f
-            val alpha = 0.35f + hash(i, 5) * 0.55f
-            // Шестилучевая снежинка: три отрезка через центр.
-            for (ray in 0 until 3) {
-                val angle = ray * PI.toFloat() / 3f
-                val dx = cos(angle) * r
-                val dy = sin(angle) * r
+        if (kind == WeatherKind.CLEAR) {
+            for (ray in 0 until 12) {
+                val angle = (ray / 12f) * 2f * PI.toFloat() + drift * 0.12f
+                val inner = radius * 1.35f
+                val outer = radius * (1.85f + 0.18f * sin(ray * 1.7f))
                 drawLine(
-                    color = Color.White.copy(alpha = alpha),
-                    start = Offset(x - dx, y - dy),
-                    end = Offset(x + dx, y + dy),
-                    strokeWidth = 1.0f,
+                    color = Color(scene.sun).copy(alpha = 0.35f * opacity),
+                    start = Offset(sunX + cos(angle) * inner, sunY + sin(angle) * inner),
+                    end = Offset(sunX + cos(angle) * outer, sunY + sin(angle) * outer),
+                    strokeWidth = 9f,
                 )
             }
         }
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(Color(0xFFFFFFFF), Color(scene.sun), Color(0xFFFFC94D)),
+                center = Offset(sunX - radius * 0.3f, sunY - radius * 0.35f),
+                radius = radius * 1.6f,
+            ),
+            radius = radius,
+            center = Offset(sunX, sunY),
+        )
     }
-    if (kind == WeatherKind.RAIN || kind == WeatherKind.THUNDER) {
-        val drops = if (kind == WeatherKind.THUNDER) 60 else 70
-        for (i in 0 until drops) {
-            val speed = 1.2f + hash(i, 6) * 1.6f
-            val phase = hash(i, 7)
-            val y = ((fall * speed + phase) % 1f) * size.height
-            val x = hash(i, 8) * size.width
-            val len = 10f + hash(i, 9) * 14f
+
+    val cloudAlpha = 0.32f * opacity
+    val light = Color(scene.cloudLight)
+    val shadow = Color(scene.cloudShadow)
+
+    fun puff(cx: Float, cy: Float, scale: Float, alpha: Float) {
+        val base = h * 0.085f * scale
+        val lightColor = light.copy(alpha = alpha)
+        val shadowColor = shadow.copy(alpha = alpha * 0.75f)
+        drawOval(
+            brush = Brush.verticalGradient(listOf(lightColor, shadowColor)),
+            topLeft = Offset(cx - base * 2.1f, cy - base * 0.5f),
+            size = Size(base * 4.2f, base * 1.5f),
+        )
+        drawOval(
+            brush = Brush.verticalGradient(listOf(lightColor, shadowColor), startY = cy - base * 1.1f, endY = cy + base * 0.6f),
+            topLeft = Offset(cx - base * 1.1f, cy - base * 1.4f),
+            size = Size(base * 2.2f, base * 2.1f),
+        )
+        drawOval(
+            color = lightColor,
+            topLeft = Offset(cx + base * 0.25f, cy - base * 1.0f),
+            size = Size(base * 1.5f, base * 1.5f),
+        )
+        drawOval(
+            color = lightColor,
+            topLeft = Offset(cx - base * 1.9f, cy - base * 0.85f),
+            size = Size(base * 1.4f, base * 1.35f),
+        )
+    }
+
+    if (kind != WeatherKind.CLEAR) {
+        val shift = drift * w
+        puff((w * 0.18f + shift) % (w * 1.3f) - w * 0.15f, h * 0.28f, 1.05f, cloudAlpha)
+        puff((w * 0.55f + shift * 0.7f) % (w * 1.3f) - w * 0.15f, h * 0.43f, 1.5f, cloudAlpha * 0.92f)
+        puff((w * 0.85f + shift * 0.5f) % (w * 1.3f) - w * 0.15f, h * 0.2f, 0.85f, cloudAlpha * 0.8f)
+    } else {
+        puff(w * 0.16f + drift * 40f, h * 0.62f, 0.8f, cloudAlpha * 0.55f)
+    }
+
+    if (kind == WeatherKind.THUNDER && flash > 0.93f) {
+        drawRect(Color(0x66EAF2FF).copy(alpha = ((flash - 0.93f) / 0.07f) * 0.55f * opacity))
+    }
+
+    fun mountains(baseY: Float, peakH: Float, color: Color, snow: Color, peaks: Int, seed: Float) {
+        val path = Path()
+        val snowPath = Path()
+        path.moveTo(0f, h)
+        val step = w / peaks
+        for (index in 0..peaks) {
+            val x = index * step
+            val edgeTop = baseY - peakH * (0.35f + 0.65f * hash(index, seed))
+            if (index == 0) {
+                path.lineTo(x, baseY - peakH * 0.15f)
+            } else {
+                path.lineTo(x, edgeTop)
+                if (index < peaks) {
+                    val capH = peakH * 0.22f
+                    snowPath.moveTo(x - step * 0.18f, edgeTop + capH)
+                    snowPath.lineTo(x, edgeTop)
+                    snowPath.lineTo(x + step * 0.18f, edgeTop + capH)
+                    snowPath.lineTo(x + step * 0.07f, edgeTop + capH * 0.7f)
+                    snowPath.lineTo(x - step * 0.05f, edgeTop + capH * 0.85f)
+                    snowPath.close()
+                }
+            }
+        }
+        path.lineTo(w, baseY - peakH * 0.1f)
+        path.lineTo(w, h)
+        path.close()
+        // тёмный «альпийский» силуэт: светлые палитры гор делаем глубокими, иначе текст не читается
+        val deep = androidx.compose.ui.graphics.lerp(color, Color(0xFF070C14), 0.62f)
+        drawPath(path, Brush.verticalGradient(listOf(deep, Color(0xFF060A11)), startY = baseY - peakH, endY = h))
+        drawPath(snowPath, snow.copy(alpha = 0.55f * opacity))
+    }
+
+    mountains(h * 1.03f, h * 0.17f, Color(scene.mountainFar), Color(0xFFDDEAF6), 6, 1.7f)
+    mountains(h * 1.13f, h * 0.11f, Color(scene.mountainNear), Color(0xFFCFE0EE), 5, 4.3f)
+
+    if (kind == WeatherKind.SNOW) {
+        for (index in 0 until 60) {
+            val x = ((hash(index, 2.1f) * w) + drift * 30f) % w
+            val y = ((hash(index, 5.7f) + fall) % 1f) * h
+            val radius = 1.2f + hash(index, 9.3f) * 2.4f
+            drawCircle(Color(0xE6FFFFFF), radius, Offset(x, y))
+        }
+    }
+    if (kind == WeatherKind.RAIN) {
+        for (index in 0 until 46) {
+            val x = (hash(index, 3.3f) * w + drift * 18f) % w
+            val y = ((hash(index, 6.9f) + fall) % 1f) * h
             drawLine(
-                color = Color(0x88AFC6DD),
+                color = Color(0x66CFE6F5),
                 start = Offset(x, y),
-                end = Offset(x - 4f, y + len),
-                strokeWidth = 1.2f,
-                cap = StrokeCap.Round,
+                end = Offset(x - 4f, y + 22f),
+                strokeWidth = 2.4f,
             )
         }
     }
     if (kind == WeatherKind.FOG) {
-        for (i in 0 until 3) {
-            val y = size.height * (0.35f + i * 0.18f)
-            val shift = ((drift * 1.2f + i * 0.3f) % 1f) * size.width
+        for (band in 0 until 4) {
+            val y = h * (0.55f + band * 0.11f) + sin((drift + band * 0.2f) * 2f * PI.toFloat()) * 8f
             drawRect(
                 brush = Brush.horizontalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color(0x44FFFFFF),
-                        Color(0x22FFFFFF),
-                        Color.Transparent,
-                    ),
+                    listOf(Color.Transparent, Color(0x59E7EFF6), Color.Transparent)
                 ),
-                topLeft = Offset(shift - size.width * 0.4f, y),
-                size = Size(size.width * 0.9f, size.height * 0.09f),
+                topLeft = Offset(-w * 0.1f, y),
+                size = Size(w * 1.2f, h * 0.075f),
             )
         }
     }
 
-    // Холмы: два слоя.
-    val h1 = Path().apply {
-        moveTo(0f, size.height * 0.86f)
-        lineTo(size.width * 0.18f, size.height * 0.74f)
-        lineTo(size.width * 0.42f, size.height * 0.9f)
-        lineTo(size.width * 0.62f, size.height * 0.76f)
-        lineTo(size.width * 0.84f, size.height * 0.88f)
-        lineTo(size.width, size.height * 0.8f)
-        lineTo(size.width, size.height)
-        lineTo(0f, size.height)
-        close()
-    }
-    drawPath(h1, Color(0x8C08101C))
-    val h2 = Path().apply {
-        moveTo(0f, size.height * 0.93f)
-        lineTo(size.width * 0.26f, size.height * 0.82f)
-        lineTo(size.width * 0.52f, size.height * 0.95f)
-        lineTo(size.width * 0.78f, size.height * 0.84f)
-        lineTo(size.width, size.height * 0.92f)
-        lineTo(size.width, size.height)
-        lineTo(0f, size.height)
-        close()
-    }
-    drawPath(h2, Color(0xBF08101C))
-
-    // Нижняя дымка: держит подписи метрик читаемыми поверх холмов.
     drawRect(
-        brush = Brush.verticalGradient(
-            colors = listOf(Color.Transparent, Color(0xC7060B14)),
-            startY = size.height * 0.58f,
-            endY = size.height,
-        ),
+        Brush.verticalGradient(
+            listOf(Color.Transparent, Color(0x30060B14), Color(0xC4060B14)),
+            startY = h * 0.52f,
+            endY = h,
+        )
     )
 }
 
-/** Дешёвый детерминированный «шум» для частиц. */
-private fun hash(index: Int, salt: Int): Float {
-    val v = sin(index * 12.9898 + salt * 78.233) * 43758.5453
-    return (v - kotlin.math.floor(v)).toFloat().let { abs(it) }
+private fun hash(index: Int, salt: Float): Float {
+    val value = sin(index * 12.9898f + salt * 78.233f) * 43758.5453f
+    return value - floor(value)
 }

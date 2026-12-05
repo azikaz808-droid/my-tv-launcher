@@ -1,9 +1,8 @@
 package ru.azik.mytvlauncher.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,13 +31,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.azik.mytvlauncher.data.CoinQuote
@@ -48,275 +47,245 @@ import kotlin.math.abs
 private val CardTop = Color(0xF2131821)
 private val CardBottom = Color(0xF20A0E14)
 private val Up = Color(0xFF2FD08C)
-private val Down = Color(0xFFFF5C72)
-private val Muted = Color(0xFF8C96A6)
+private val Down = Color(0xFFE2564B)
 
+private val COLUMN = listOf("VTHO/VET", "BTC", "ETH", "VET", "ETHFI", "ENA", "VTHO", "DOGE", "XMR")
+
+/** Крипта в одну колонку: 9 инструментов, крупный читаемый текст. */
 @Composable
-fun CryptoWidget(snapshot: CryptoSnapshot?, modifier: Modifier = Modifier, opacity: Float = 1f) {
+fun CryptoWidget(
+    snapshot: CryptoSnapshot?,
+    modifier: Modifier = Modifier,
+    opacity: Float = 1f,
+) {
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(26.dp))
-            .background(
-                Brush.verticalGradient(
-                    listOf(CardTop.copy(alpha = opacity), CardBottom.copy(alpha = opacity)),
-                ),
-            )
-            .border(1.dp, Color(0x14FFFFFF).copy(alpha = 0.14f * opacity), RoundedCornerShape(26.dp))
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .background(Brush.verticalGradient(listOf(CardTop, CardBottom)))
+            .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    modifier = Modifier
-                        .size(7.dp)
+                    Modifier
+                        .size(9.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF2FD08C)),
+                        .background(Up)
                 )
+                Spacer(Modifier.width(9.dp))
                 Text(
                     text = "Крипта",
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 8.dp),
+                    color = Color(0xFFF2F6FF),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.weight(1f))
-                Box(
+                Text(
+                    text = "CoinGecko",
+                    color = Color(0x99D7E1F5),
+                    fontSize = 10.sp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(Color(0x1FFFFFFF))
-                        .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(50))
-                        .padding(horizontal = 10.dp, vertical = 3.dp),
-                ) {
-                    Text("CoinGecko", color = Color(0xCCD7E1F5), fontSize = 9.sp)
-                }
+                        .background(Color(0x14FFFFFF))
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                )
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
 
-            val quotes = snapshot?.quotes.orEmpty()
-            if (quotes.isEmpty()) {
-                Text("нет данных", color = Muted, fontSize = 12.sp)
-                return@Column
-            }
-            Row(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.weight(1f)) {
-                    if (snapshot != null && snapshot.vthoPerVet > 0.0) {
-                        val ratioChange = changeFromSpark(snapshot.vthoPerVetSpark, 24)
-                        CoinRow(
-                            symbol = "VTHO",
-                            name = "VeThor / VeChain",
-                            display = "VTHO/VET",
-                            price = CryptoProvider.formatRatio(snapshot.vthoPerVet),
-                            change = ratioChange,
-                            spark = snapshot.vthoPerVetSpark,
-                            badge = "VET",
-                            iconUrl = null,
+            if (snapshot == null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("Нет данных — проверьте сеть", color = Color(0x99D7E1F5), fontSize = 14.sp)
+                }
+            } else {
+                val bySymbol = snapshot.quotes.associateBy { it.symbol }
+                COLUMN.forEachIndexed { index, key ->
+                    if (key == "VTHO/VET") {
+                        RatioRow(snapshot)
+                    } else {
+                        val quote: CoinQuote? = bySymbol[key]
+                        if (quote != null) {
+                            CoinRow(quote)
+                        }
+                    }
+                    if (index != COLUMN.lastIndex) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(Color(0x0DFFFFFF))
                         )
                     }
-                    for (quote in quotes.take(8)) {
-                        QuoteRow(quote)
-                    }
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    for (quote in quotes.drop(8)) {
-                        QuoteRow(quote)
-                    }
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            Row(modifier = Modifier.fillMaxWidth()) {
-                Text("Данные: CoinGecko", color = Color(0x668C96A6), fontSize = 7.sp)
-                Spacer(Modifier.weight(1f))
-                Text("Спарклайны: 7 дней · % за 24ч", color = Color(0x668C96A6), fontSize = 7.sp)
             }
         }
     }
 }
 
 @Composable
-private fun QuoteRow(quote: CoinQuote) {
-    CoinRow(
-        symbol = quote.symbol,
-        name = quote.name,
-        display = CryptoProvider.displayName(quote.symbol),
-        price = CryptoProvider.formatPrice(quote.usd),
-        change = quote.change24,
-        spark = quote.spark,
-        badge = quote.badge,
-        iconUrl = quote.iconUrl,
-    )
-}
-
-@Composable
-private fun CoinRow(
-    symbol: String,
-    name: String,
-    display: String,
-    price: String,
-    change: Double,
-    spark: List<Float>,
-    badge: String?,
-    iconUrl: String?,
-) {
-    val positive = change >= 0.0
-    val color = if (positive) Up else Down
+private fun RatioRow(snapshot: CryptoSnapshot) {
+    val spark = snapshot.vthoPerVetSpark
+    val change = changeOf(spark)
     Row(
-        modifier = Modifier.fillMaxWidth().height(31.dp),
+        modifier = Modifier.fillMaxWidth().height(29.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CoinAvatar(symbol, iconUrl, badge)
-        Column(modifier = Modifier.padding(start = 8.dp).width(80.dp)) {
-            Text(
-                text = display,
-                color = Color.White,
-                fontSize = 11.sp,
-                lineHeight = 12.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = name,
-                color = Muted,
-                fontSize = 8.sp,
-                lineHeight = 9.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Sparkline(
-            values = spark,
-            color = color,
-            modifier = Modifier.width(68.dp).height(20.dp).padding(horizontal = 2.dp),
+        CoinAvatar(symbol = "VET", iconUrl = null, badge = null, size = 22.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = "VTHO/VET",
+            color = Color(0xFFF2F6FF),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.width(84.dp),
+            maxLines = 1,
         )
-        Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(80.dp)) {
-            Text(
-                text = "$ $price",
-                color = Color.White,
-                fontSize = 10.sp,
-                lineHeight = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                textAlign = TextAlign.End,
-            )
-            Text(
-                text = (if (positive) "▲ " else "▼ ") + CryptoProvider.formatChange(change) + "%",
-                color = color,
-                fontSize = 9.sp,
-                lineHeight = 10.sp,
-                maxLines = 1,
-                textAlign = TextAlign.End,
-            )
-        }
+        Spacer(Modifier.weight(1f))
+        Sparkline(spark, Modifier.width(64.dp).height(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = CryptoProvider.formatRatio(snapshot.vthoPerVet),
+            color = Color(0xFFF2F6FF),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.width(84.dp),
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.End,
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = signed(change),
+            color = if (change >= 0) Up else Down,
+            fontSize = 11.sp,
+            modifier = Modifier.width(46.dp),
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.End,
+        )
     }
 }
 
 @Composable
-private fun CoinAvatar(symbol: String, iconUrl: String?, badge: String?) {
+private fun CoinRow(quote: CoinQuote) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(29.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CoinAvatar(symbol = quote.symbol, iconUrl = quote.iconUrl, badge = quote.badge, size = 22.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = CryptoProvider.displayName(quote.symbol),
+            color = Color(0xFFF2F6FF),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.width(84.dp),
+            maxLines = 1,
+        )
+        Spacer(Modifier.weight(1f))
+        Sparkline(quote.spark, Modifier.width(64.dp).height(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = CryptoProvider.formatPrice(quote.usd),
+            color = Color(0xFFF2F6FF),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.width(84.dp),
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.End,
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = signed(quote.change24),
+            color = if (quote.change24 >= 0) Up else Down,
+            fontSize = 11.sp,
+            modifier = Modifier.width(46.dp),
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.End,
+        )
+    }
+}
+
+private fun signed(change: Double): String =
+    (if (change >= 0) "+" else "−") + CryptoProvider.formatChange(change)
+
+private fun changeOf(spark: List<Float>): Double {
+    if (spark.size < 2) return 0.0
+    val first = spark.first()
+    val last = spark.last()
+    if (first <= 0f) return 0.0
+    return (last - first) / first * 100.0
+}
+
+@Composable
+fun CoinAvatar(symbol: String, iconUrl: String?, badge: String?, size: Dp = 26.dp) {
     val context = LocalContext.current
-    val vector = remember(symbol) { CoinIcons.vector(symbol) ?: CoinIcons.vector(symbol.substringBefore("/")) }
-    var bitmap by remember(symbol, iconUrl) { mutableStateOf<ImageBitmap?>(null) }
+    val vector = remember(symbol) { CoinIcons.vector(symbol) }
+    var bitmap by remember(symbol) { mutableStateOf<ImageBitmap?>(null) }
 
     LaunchedEffect(symbol, iconUrl) {
-        if (vector == null && iconUrl != null) {
+        if (vector == null && !iconUrl.isNullOrBlank()) {
             bitmap = RemoteCoinIcons.load(context, symbol, iconUrl)
         }
     }
 
-    Box(modifier = Modifier.size(24.dp)) {
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         when {
-            vector != null -> Image(
+            vector != null -> Icon(
                 imageVector = vector,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
+                contentDescription = symbol,
+                tint = Color.Unspecified,
+                modifier = Modifier.size(size),
             )
-
             bitmap != null -> Image(
                 bitmap = bitmap!!,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().clip(CircleShape),
+                contentDescription = symbol,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(size),
             )
-
             else -> Box(
-                modifier = Modifier.fillMaxSize().clip(CircleShape).background(Color(0xFF2A3240)),
-                contentAlignment = Alignment.Center,
+                Modifier
+                    .size(size)
+                    .clip(CircleShape)
+                    .background(Color(0x33FFFFFF)),
+                contentAlignment = Alignment.Center
             ) {
-                Text(symbol.take(1), color = Color.White, fontSize = 10.sp)
-            }
-        }
-        if (badge != null) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Color(0xFF0B0F15))
-                    .padding(horizontal = 2.dp, vertical = 0.5.dp),
-            ) {
-                Text(badge, color = Color(0xFFB9C4D4), fontSize = 5.5.sp, lineHeight = 6.sp)
+                Text(symbol.take(1), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
 }
 
 @Composable
-private fun Sparkline(values: List<Float>, color: Color, modifier: Modifier = Modifier) {
-    androidx.compose.foundation.Canvas(modifier = modifier) {
-        drawSparkline(values, color)
+fun Sparkline(values: List<Float>, modifier: Modifier = Modifier) {
+    val points = downsample(values, 40)
+    val up = (points.lastOrNull() ?: 0f) >= (points.firstOrNull() ?: 0f)
+    Canvas(modifier) {
+        if (points.size < 2) return@Canvas
+        val min = points.min()
+        val max = points.max()
+        val span = (max - min).takeIf { it > 0f } ?: 1f
+        val stepX = size.width / (points.size - 1).toFloat()
+        val path = Path()
+        points.forEachIndexed { index, value ->
+            val x = index * stepX
+            val y = size.height - ((value - min) / span) * size.height
+            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        drawPath(
+            path = path,
+            color = if (up) Up else Down,
+            style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round),
+        )
     }
 }
 
-private fun DrawScope.drawSparkline(raw: List<Float>, color: Color) {
-    val points = downsample(raw, 40)
-    if (points.size < 2) return
-    val min = points.min()
-    val max = points.max()
-    val range = if (max - min <= 0.000001f) 1f else max - min
-    val w = size.width
-    val h = size.height
-    val step = w / (points.size - 1)
-
-    val line = Path()
-    points.forEachIndexed { index, value ->
-        val x = index * step
-        val y = h - ((value - min) / range) * (h - 2f) - 1f
-        if (index == 0) line.moveTo(x, y) else line.lineTo(x, y)
-    }
-    drawPath(
-        path = line,
-        color = color,
-        style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round),
-    )
-    val fill = Path().apply {
-        addPath(line)
-        lineTo(w, h)
-        lineTo(0f, h)
-        close()
-    }
-    drawPath(
-        path = fill,
-        brush = Brush.verticalGradient(
-            colors = listOf(color.copy(alpha = 0.15f), Color.Transparent),
-            startY = 0f,
-            endY = h,
-        ),
-    )
+private fun downsample(values: List<Float>, limit: Int): List<Float> {
+    if (values.size <= limit) return values
+    val step = values.size.toFloat() / limit
+    return List(limit) { index -> values[(index * step).toInt().coerceIn(values.indices)] }
 }
 
-private fun downsample(raw: List<Float>, target: Int): List<Float> {
-    if (raw.size <= target) return raw
-    val result = ArrayList<Float>(target)
-    for (i in 0 until target) {
-        val index = (i.toFloat() / (target - 1) * (raw.size - 1)).toInt()
-        result += raw[index]
-    }
-    return result
-}
-
-/** Изменение за последние 24 часа по часовому ряду (168 точек = 7 дней). */
-fun changeFromSpark(spark: List<Float>, hours: Int): Double {
-    if (spark.size < hours + 1) return 0.0
-    val last = spark.last()
-    val prev = spark[spark.size - 1 - hours]
-    if (prev <= 0f) return 0.0
-    return ((last - prev) / prev * 100.0).toDouble()
-}
+@Suppress("unused")
+private fun percentOf(change: Double): String = abs(change).toString()
