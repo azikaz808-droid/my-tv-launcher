@@ -126,6 +126,21 @@ fun SportsWidget(
                 } else {
                     Ticker(events, Modifier.fillMaxSize())
                 }
+                // Мягкие шторки сверху/снизу: строки тают у краёв, а не обрезаются жёстко.
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(12.dp)
+                        .background(Brush.verticalGradient(listOf(CardTop, Color.Transparent)))
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(16.dp)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, CardBottom)))
+                )
             }
         }
     }
