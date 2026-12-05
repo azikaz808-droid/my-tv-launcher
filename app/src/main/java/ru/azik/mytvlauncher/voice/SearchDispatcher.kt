@@ -10,6 +10,7 @@ import ru.azik.mytvlauncher.data.AppRepository
 
 enum class SearchTarget(val packageName: String, val title: String) {
     SMARTTUBE(AppRepository.SMARTTUBE, "SmartTube"),
+    NO_DPI_TUBE(AppRepository.NO_DPI_TUBE, "YouTube"),
     SEENA(AppRepository.SEENA, "Seena"),
     ALPAC(AppRepository.ALPAC, "Alpac"),
 }
@@ -35,9 +36,9 @@ object SearchDispatcher {
         if (trimmed.isEmpty()) return "Пустой запрос"
         return try {
             val intent = when (target) {
-                SearchTarget.SMARTTUBE -> Intent(Intent.ACTION_VIEW).apply {
+                SearchTarget.SMARTTUBE, SearchTarget.NO_DPI_TUBE -> Intent(Intent.ACTION_VIEW).apply {
                     data = Uri.parse("https://www.youtube.com/results?search_query=${Uri.encode(trimmed)}")
-                    setPackage(AppRepository.SMARTTUBE)
+                    setPackage(if (target == SearchTarget.NO_DPI_TUBE) AppRepository.NO_DPI_TUBE else AppRepository.SMARTTUBE)
                 }
 
                 SearchTarget.SEENA -> Intent(Intent.ACTION_SEARCH).apply {

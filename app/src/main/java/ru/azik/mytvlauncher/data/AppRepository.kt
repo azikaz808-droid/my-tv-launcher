@@ -65,7 +65,7 @@ class AppRepository(private val context: Context) {
     }
 
     fun loadIcon(pkg: String): ImageBitmap? = iconCache.getOrPut(pkg) {
-        if (pkg == SMARTTUBE) return@getOrPut ru.azik.mytvlauncher.ui.YouTubeLogo.bitmap(256)
+        if (pkg == SMARTTUBE || pkg == NO_DPI_TUBE) return@getOrPut ru.azik.mytvlauncher.ui.YouTubeLogo.bitmap(256)
         try {
             val drawable = pm.getApplicationIcon(pkg)
             drawable.toBitmap(width = 192, height = 192).asImageBitmap()
@@ -105,6 +105,7 @@ class AppRepository(private val context: Context) {
 
     companion object {
         const val SMARTTUBE = "org.smarttube.stable"
+        const val NO_DPI_TUBE = "com.youtube.commensal"
         const val TELEVIZO = "com.ottplay.ottplay"
         const val SEENA = "com.seena.app"
         const val ALPAC = "cc.alcopa.tv"
@@ -113,7 +114,7 @@ class AppRepository(private val context: Context) {
         const val MIRACAST = "com.droidlogic.miracast"
 
         val TARGETS = listOf(
-            AppTarget("YouTube", listOf(SMARTTUBE, "org.smarttube.beta")),
+            AppTarget("YouTube", listOf(SMARTTUBE, NO_DPI_TUBE, "org.smarttube.beta")),
             AppTarget("Televizo", listOf(TELEVIZO, "$TELEVIZO.premium")),
             AppTarget("Seena", listOf(SEENA, "com.seena.tv")),
             AppTarget("Alpac", listOf(ALPAC, "com.alpac.tv")),
