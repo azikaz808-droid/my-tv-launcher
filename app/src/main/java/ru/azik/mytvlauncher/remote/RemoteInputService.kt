@@ -21,6 +21,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Intent
+import ru.azik.mytvlauncher.AssistantActivity
 import ru.azik.mytvlauncher.MainActivity
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -305,8 +306,18 @@ class RemoteInputService : AccessibilityService() {
      * нестандартный код пульта и закрепить его в VOICE_KEYS.
      */
     override fun onKeyEvent(event: KeyEvent): Boolean {
+        // Инжектированные события (input keyevent от нашего же voice_button.sh)
+        // имеют deviceId < 0. Их нельзя перехватывать: иначе получим вечный цикл
+        // «кнопка → инъекция → снова кнопка».
+        if (event.deviceId < 0) {
+            Log.d(TAG_KEY, "injected key ${event.keyCode} — pass through")
+            return super.onKeyEvent(event)
+        }
         if (event.action == KeyEvent.ACTION_DOWN) {
-            Log.d(TAG_KEY, "KeyCode: ${event.keyCode} scan=${event.scanCode} repeat=${event.repeatCount}")
+            Log.d(
+                TAG_KEY,
+                "KeyCode: ${event.keyCode} scan=${event.scanCode} device=${event.deviceId} repeat=${event.repeatCount}",
+            )
             if (event.keyCode in VOICE_KEYS) {
                 openVoiceSearch()
                 return true
@@ -315,17 +326,15 @@ class RemoteInputService : AccessibilityService() {
         return super.onKeyEvent(event)
     }
 
-    /** Открываем лаунчер с флагом «голос» — там покажется наш оверлей «Слушаю…». */
+    /**
+     * Поднимаем прозрачный AssistantActivity: она вернёт фокус лаунчеру и
+     * эмулирует системное нажатие «Голос» (su 0 sh voice_button.sh).
+     */
     private fun openVoiceSearch() {
         runCatching {
             startActivity(
-                Intent(this, MainActivity::class.java).apply {
-                    addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                            Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    )
-                    putExtra(MainActivity.EXTRA_VOICE_ASSIST, true)
+                Intent(this, AssistantActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
             )
         }.onFailure { Log.w(TAG_KEY, "openVoiceSearch failed: ${it.message}") }

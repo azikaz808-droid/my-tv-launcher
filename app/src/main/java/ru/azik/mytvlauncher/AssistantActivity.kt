@@ -5,14 +5,20 @@ import android.content.Intent
 import android.media.AudioManager
 import android.os.Bundle
 import android.util.Log
+import ru.azik.mytvlauncher.data.VoiceButtonScript
 
 /**
  * Прозрачная активность-ассистент.
  *
  * Система присылает сюда ACTION_ASSIST (или VOICE_COMMAND), когда лаунчер назначен
  * Ассистентом по умолчанию (`cmd role add-role-holder android.app.role.ASSISTANT
- * ru.azik.mytvlauncher`). Мы просто открываем главный экран с флагом «голос»
- * и сразу закрываемся — пользователь видит наш оверлей «Слушаю…», а не Google.
+ * ru.azik.mytvlauncher`).
+ *
+ * Важно: здесь мы НЕ запускаем распознавание напрямую. Сначала поднимаем главный
+ * экран (чтобы лаунчер владел фокусом), затем эмулируем системное нажатие «Голос»
+ * через `su 0 sh voice_button.sh` (`input keyevent KEYCODE_VOICE_ASSIST`).
+ * Для системы это тот же путь, что и у экранной кнопки микрофона, поэтому аудио-тракт
+ * инициализируется корректно и микрофон пульта слышит с первого раза (баг 2.6.16).
  */
 class AssistantActivity : Activity() {
 
@@ -20,8 +26,6 @@ class AssistantActivity : Activity() {
         super.onCreate(savedInstanceState)
 
         // Системный ассистент/голосовой поиск мог оставить аудио-фокус у себя.
-        // Сбрасываем его ДО запуска лаунчера, иначе наш SpeechRecognizer стартует
-        // без маршрута на микрофон пульта и первый кадр речи теряется (баг 2.6.12).
         runCatching {
             val am = getSystemService(AUDIO_SERVICE) as AudioManager
             @Suppress("DEPRECATION")
@@ -29,6 +33,7 @@ class AssistantActivity : Activity() {
             Log.i("AssistantActivity", "audio focus released before launcher start, mode=${am.mode}")
         }
 
+        val appContext = this
         val launched = runCatching {
             startActivity(
                 Intent(this, MainActivity::class.java).apply {
@@ -37,14 +42,22 @@ class AssistantActivity : Activity() {
                             Intent.FLAG_ACTIVITY_CLEAR_TOP or
                             Intent.FLAG_ACTIVITY_SINGLE_TOP
                     )
-                    putExtra(MainActivity.EXTRA_VOICE_ASSIST, true)
-                    putExtra(MainActivity.EXTRA_VOICE_SOURCE, MainActivity.SOURCE_REMOTE_BUTTON)
+                    // Только поднять главный экран: голос запустит инжектированное нажатие.
+                    putExtra(MainActivity.EXTRA_HOME_ONLY, true)
                 }
             )
         }
         if (launched.isFailure) {
             Log.e("AssistantActivity", "startActivity failed: ${launched.exceptionOrNull()?.message}")
         }
+
+        // Даём окну стать RESUMED и получить фокус, затем эмулируем нажатие.
+        Thread({
+            runCatching { Thread.sleep(450) }
+            val ok = VoiceButtonScript.injectVoiceKey(appContext)
+            Log.i("AssistantActivity", "voice key injected=$ok")
+        }, "voice-key-inject").start()
+
         finish()
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)

@@ -19,6 +19,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import ru.azik.mytvlauncher.data.AppEntry
 import ru.azik.mytvlauncher.data.ShellActions
+import ru.azik.mytvlauncher.data.VoiceButtonScript
 import ru.azik.mytvlauncher.remote.RemoteInputService
 import ru.azik.mytvlauncher.ui.HomeScreen
 import ru.azik.mytvlauncher.ui.theme.MyTvLauncherTheme
@@ -58,6 +59,8 @@ class MainActivity : ComponentActivity() {
             voiceTrigger = 1
         }
         ensureAccessibilityService()
+        // Скрипт-обёртка для эмуляции «Голоса» должна лежать в filesDir до первого нажатия.
+        VoiceButtonScript.ensure(this)
 
         // Чтение локальных подборок Android TV (Watch Next) от Seena/Alpac:
         // без READ_TV_LISTINGS TvProvider не отдаёт постеры и intent-ссылки.
@@ -157,7 +160,7 @@ class MainActivity : ComponentActivity() {
         // Видно в `adb logcat -s KeyDiag`.
         android.util.Log.i(
             "KeyDiag",
-            "key=${event.keyCode} scan=${event.scanCode} action=${event.action} repeat=${event.repeatCount}",
+            "key=${event.keyCode} scan=${event.scanCode} device=${event.deviceId} action=${event.action}",
         )
         val code = event.keyCode
         val voiceKey = code == android.view.KeyEvent.KEYCODE_SEARCH ||
@@ -167,7 +170,14 @@ class MainActivity : ComponentActivity() {
         if (voiceKey) {
             when (event.action) {
                 android.view.KeyEvent.ACTION_DOWN -> {
-                    if (event.repeatCount == 0) voiceTrigger++
+                    if (event.repeatCount == 0) {
+                        // Инжектированное нажатие (deviceId < 0) — это наш
+                        // voice_button.sh: идём путём экранной кнопки, без
+                        // «пультовой» задержки и режима связи.
+                        voiceFromRemote = event.deviceId >= 0
+                        android.util.Log.i("KeyDiag", "voice source remote=$voiceFromRemote")
+                        voiceTrigger++
+                    }
                 }
             }
             return true
@@ -286,5 +296,8 @@ class MainActivity : ComponentActivity() {
         /** Extra-источник запуска: физическая кнопка пульта. */
         const val EXTRA_VOICE_SOURCE = "voice_source"
         const val SOURCE_REMOTE_BUTTON = "remote_button"
+
+        /** Extra «только поднять главный экран»: голос придёт инжектированным нажатием. */
+        const val EXTRA_HOME_ONLY = "home_only"
     }
 }
