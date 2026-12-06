@@ -196,65 +196,70 @@ class VoiceSearchController(private val context: Context) {
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 800L)
         }
 
-        // Фокус только что захвачен: запускаем ВТОРОЙ «глухой» прогон AudioRecord.
-        // Пока приложение не владело аудио, прошивка держала микрофон закрытым —
-        // поэтому первый startListening при старте с пульта получал тишину и
-        // распознавание срабатывало только со второго раза (баг 2.6.15).
-        // Прогон идёт в фоне, затем 150 мс на переключение маршрута и старт.
-        Thread({
-            if (remoteStart) primeMicAfterFocus()
-            main.postDelayed({
-                val res = runCatching { speech.startListening(intent) }
-                if (res.isFailure) {
-                    abandonAudioFocus()
-                    onFailedCb?.invoke("Микрофон недоступен")
-                }
-            }, 150)
-        }, "mic-prime").start()
+        // Фокус только что захвачен. При старте с пульта прошивка всё ещё держит
+        // микрофон закрытым, и первый startListening получает тишину («слышит только
+        // со второго раза»). Держим свой AudioRecord ОТКРЫТЫМ параллельно с запуском
+        // распознавания и отпускаем только на onReadyForSpeech, когда система
+        // официально перехватит микрофон (баг 2.6.16).
+        if (remoteStart) {
+            holdMicWhileStarting(speech, intent)
+        } else {
+            main.postDelayed({ startListeningSafe(speech, intent) }, 150)
+        }
     }
 
-    /**
-     * Повторное открытие входа уже ПОСЛЕ захвата аудио-фокуса: читаем буфер,
-     * пока не придёт живой звук (или 400 мс). Именно этот прогон «расшевеливает»
-     * маршрут пульта — после него SpeechRecognizer слышит с первого раза.
-     */
-    private fun primeMicAfterFocus() {
-        var gotAudio = false
-        var reads = 0
-        runCatching {
-            val sampleRate = 16_000
-            val minBuf = AudioRecord.getMinBufferSize(
-                sampleRate,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-            ).coerceAtLeast(sampleRate)
-            val record = AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                sampleRate,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                minBuf * 2,
-            )
-            try {
-                if (record.state == AudioRecord.STATE_INITIALIZED) {
-                    record.startRecording()
-                    val buffer = ShortArray(1_600)
-                    val deadline = System.currentTimeMillis() + 400
-                    while (System.currentTimeMillis() < deadline) {
-                        val read = record.read(buffer, 0, buffer.size)
-                        reads++
-                        if (read > 0 && buffer.any { it.toInt() != 0 }) {
-                            gotAudio = true
-                            break
-                        }
-                    }
-                    runCatching { record.stop() }
-                }
-            } finally {
-                runCatching { record.release() }
-            }
+    /** Наш AudioRecord, который держит вход живым, пока стартует распознавание. */
+    private var heldRecord: AudioRecord? = null
+
+    private fun holdMicWhileStarting(speech: SpeechRecognizer, intent: Intent) {
+        val record = openRecording()
+        heldRecord = record
+        Log.i(TAG, "holding AudioRecord while starting recognizer: ${record != null}")
+        main.postDelayed({ startListeningSafe(speech, intent) }, 120)
+        // Страховка: если колбэк onReadyForSpeech так и не придёт, вход не утечёт.
+        main.postDelayed({ releaseHeldRecord("timeout") }, 8_000)
+    }
+
+    private fun startListeningSafe(speech: SpeechRecognizer, intent: Intent) {
+        val res = runCatching { speech.startListening(intent) }
+        if (res.isFailure) {
+            abandonAudioFocus()
+            releaseHeldRecord("start-failed")
+            onFailedCb?.invoke("Микрофон недоступен")
         }
-        Log.i(TAG, "post-focus prime reads=$reads gotAudio=$gotAudio")
+    }
+
+    private fun openRecording(): AudioRecord? = runCatching {
+        val sampleRate = 16_000
+        val minBuf = AudioRecord.getMinBufferSize(
+            sampleRate,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+        ).coerceAtLeast(sampleRate)
+        val record = AudioRecord(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            sampleRate,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+            minBuf * 2,
+        )
+        if (record.state == AudioRecord.STATE_INITIALIZED) {
+            record.startRecording()
+            record
+        } else {
+            record.release()
+            null
+        }
+    }.getOrNull()
+
+    private fun releaseHeldRecord(reason: String) {
+        val record = heldRecord ?: return
+        heldRecord = null
+        Thread({
+            runCatching { record.stop() }
+            runCatching { record.release() }
+            Log.i(TAG, "AudioRecord released ($reason)")
+        }, "mic-release").start()
     }
 
     /**
@@ -341,6 +346,9 @@ class VoiceSearchController(private val context: Context) {
 
         override fun onReadyForSpeech(params: Bundle?) {
             isListening = true
+            // Система официально взяла микрофон — только теперь отпускаем наш
+            // параллельно открытый AudioRecord, который «держал» вход живым.
+            releaseHeldRecord("readyForSpeech")
         }
 
         override fun onBeginningOfSpeech() = Unit
@@ -355,6 +363,7 @@ class VoiceSearchController(private val context: Context) {
 
         override fun onError(error: Int) {
             isListening = false
+            releaseHeldRecord("error:$error")
             val recoverable = error == SpeechRecognizer.ERROR_NO_MATCH ||
                 error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
                 error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
@@ -370,6 +379,7 @@ class VoiceSearchController(private val context: Context) {
 
         override fun onResults(results: Bundle?) {
             isListening = false
+            releaseHeldRecord("results")
             val text = results
                 ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ?.firstOrNull()
@@ -389,6 +399,7 @@ class VoiceSearchController(private val context: Context) {
     }
 
     fun stop() {
+        releaseHeldRecord("stop")
         runCatching {
             recognizer?.stopListening()
             recognizer?.cancel()
