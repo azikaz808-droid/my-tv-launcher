@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent?.getBooleanExtra(EXTRA_VOICE_ASSIST, false) == true) voiceTrigger = 1
 
         // Чтение локальных подборок Android TV (Watch Next) от Seena/Alpac:
         // без READ_TV_LISTINGS TvProvider не отдаёт постеры и intent-ссылки.
@@ -122,6 +123,15 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    /**
+     * ACTION_ASSIST приходит от AssistantActivity (роль ASSISTANT): открываем
+     * тот же оверлей, что и кнопка микрофона.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_VOICE_ASSIST, false)) voiceTrigger++
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
@@ -208,5 +218,10 @@ class MainActivity : ComponentActivity() {
 
     private fun toast(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
+    companion object {
+        /** Extra для AssistantActivity: «открой наш голосовой оверлей». */
+        const val EXTRA_VOICE_ASSIST = "voice_assist"
     }
 }

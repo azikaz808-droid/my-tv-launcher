@@ -55,7 +55,7 @@ fun VoiceMenuDialog(
 ) {
     // Палитра темы доступна: диалог открывается внутри MyTvLauncherTheme.
     val theme = ru.azik.mytvlauncher.ui.theme.LocalTvPalette.current
-    val ring = Color(0xFF4FB2FF)
+    val ring = Color(0xFFFFFFFF)
     val labels = targets.map { it.title } + "Отмена"
     val focusRequesters = remember(targets.size) {
         List(targets.size + 1) { FocusRequester() }
@@ -138,7 +138,7 @@ fun VoiceMenuDialog(
                             .background(
                                 Brush.horizontalGradient(
                                     if (focused) {
-                                        listOf(Color(0x8C14335C), Color(0x66234C86))
+                                        listOf(Color(0xE61B4E8C), Color(0xB32E6FD0))
                                     } else if (isCancel) {
                                         listOf(Color(0x33FFFFFF), Color(0x14FFFFFF))
                                     } else {

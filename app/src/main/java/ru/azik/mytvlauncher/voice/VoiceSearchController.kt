@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioRecord
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaRecorder
@@ -51,6 +53,7 @@ class VoiceSearchController(private val context: Context) {
     private var onResultCb: ((String) -> Unit)? = null
     private var onFailedCb: ((String) -> Unit)? = null
     private var retryLeft = 1
+    private var warmedUp = false
 
     var isListening: Boolean = false
         private set
@@ -77,6 +80,51 @@ class VoiceSearchController(private val context: Context) {
     }
 
     private fun listen() {
+        if (!warmedUp) {
+            warmedUp = true
+            warmUpMic { listenNow() }
+            return
+        }
+        listenNow()
+    }
+
+    /**
+     * «Будит» микрофон: TV-прошивки держат вход в спящем режиме, пока приложение
+     * не откроет AudioRecord. Короткая запись 180 мс источником VOICE_RECOGNITION
+     * включает микрофон пульта, после чего отдаём вход сервису распознавания —
+     * иначе первая фраза теряется.
+     */
+    private fun warmUpMic(onReady: () -> Unit) {
+        Thread({
+            runCatching {
+                val sampleRate = 16_000
+                val minBuf = AudioRecord.getMinBufferSize(
+                    sampleRate,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                ).coerceAtLeast(sampleRate)
+                val record = AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    sampleRate,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    minBuf * 2,
+                )
+                try {
+                    if (record.state == AudioRecord.STATE_INITIALIZED) {
+                        record.startRecording()
+                        Thread.sleep(180)
+                        runCatching { record.stop() }
+                    }
+                } finally {
+                    runCatching { record.release() }
+                }
+            }
+            main.post { onReady() }
+        }, "mic-warmup").start()
+    }
+
+    private fun listenNow() {
         val speech = recognizer ?: run {
             val created = createRecognizer()
             if (created == null) {
@@ -245,6 +293,7 @@ class VoiceSearchController(private val context: Context) {
         recognizer = null
         isListening = false
         retryLeft = 0
+        warmedUp = false
         onPartialCb = null
         onResultCb = null
         onFailedCb = null

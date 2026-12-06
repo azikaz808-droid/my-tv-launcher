@@ -11,7 +11,7 @@ android {
         applicationId = "ru.azik.mytvlauncher"
         minSdk = 23
         targetSdk = 30
-        versionCode = 46
+        versionCode = 47
         versionName = "2.6.10"
     }
 
