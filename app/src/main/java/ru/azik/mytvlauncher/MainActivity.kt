@@ -44,6 +44,9 @@ class MainActivity : ComponentActivity() {
      * пульта не мгновенно (баг 2.6.14 — первый раз «не слышит»).
      */
     private var voiceFromRemote by mutableStateOf(false)
+
+    /** Задержка перед стартом распознавания для «нажатой кнопки» (мс). */
+    private var voiceSettleMs by mutableIntStateOf(400)
     private val watchdogHandler = Handler(Looper.getMainLooper())
     private val watchdog = object : Runnable {
         override fun run() {
@@ -55,7 +58,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (intent?.getBooleanExtra(EXTRA_VOICE_ASSIST, false) == true) {
-            if (intent.getStringExtra(EXTRA_VOICE_SOURCE) == SOURCE_REMOTE_BUTTON) voiceFromRemote = true
+            if (intent.getStringExtra(EXTRA_VOICE_SOURCE) == SOURCE_REMOTE_BUTTON) {
+                voiceFromRemote = true
+                voiceSettleMs = 900
+            }
             voiceTrigger = 1
         }
         ensureAccessibilityService()
@@ -138,6 +144,7 @@ class MainActivity : ComponentActivity() {
                     onOpenWifi = { openWifiSettings() },
                     voiceTrigger = voiceTrigger,
                     voiceFromRemote = voiceFromRemote,
+                voiceSettleMs = voiceSettleMs,
                 )
             }
         }
@@ -150,7 +157,10 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra(EXTRA_VOICE_ASSIST, false)) {
-            if (intent.getStringExtra(EXTRA_VOICE_SOURCE) == SOURCE_REMOTE_BUTTON) voiceFromRemote = true
+            if (intent.getStringExtra(EXTRA_VOICE_SOURCE) == SOURCE_REMOTE_BUTTON) {
+                voiceFromRemote = true
+                voiceSettleMs = 900
+            }
             voiceTrigger++
         }
     }
@@ -175,6 +185,9 @@ class MainActivity : ComponentActivity() {
                         // voice_button.sh: идём путём экранной кнопки, без
                         // «пультовой» задержки и режима связи.
                         voiceFromRemote = event.deviceId >= 0
+            // Инжекция (deviceId=-1) и настоящая кнопка пульта: аудио-тракт
+            // переключается не мгновенно, даём системе 900 мс.
+            voiceSettleMs = 900
                         android.util.Log.i("KeyDiag", "voice source remote=$voiceFromRemote")
                         voiceTrigger++
                     }

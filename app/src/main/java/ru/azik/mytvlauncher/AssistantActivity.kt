@@ -53,7 +53,7 @@ class AssistantActivity : Activity() {
 
         // Даём окну стать RESUMED и получить фокус, затем эмулируем нажатие.
         Thread({
-            runCatching { Thread.sleep(450) }
+            runCatching { Thread.sleep(900) }
             val ok = VoiceButtonScript.injectVoiceKey(appContext)
             Log.i("AssistantActivity", "voice key injected=$ok")
         }, "voice-key-inject").start()

@@ -129,6 +129,7 @@ fun HomeScreen(
     onOpenWifi: () -> Unit,
     voiceTrigger: Int = 0,
     voiceFromRemote: Boolean = false,
+    voiceSettleMs: Int = 400,
 ) {
     val context = LocalContext.current
     var themeId by remember { mutableStateOf(readPrefs(context).theme) }
@@ -142,6 +143,7 @@ fun HomeScreen(
             onThemeChange = { themeId = it },
             voiceTrigger = voiceTrigger,
             voiceFromRemote = voiceFromRemote,
+            voiceSettleMs = voiceSettleMs,
         )
     }
 }
@@ -156,6 +158,7 @@ private fun HomeContent(
     onThemeChange: (String) -> Unit,
     voiceTrigger: Int = 0,
     voiceFromRemote: Boolean = false,
+    voiceSettleMs: Int = 400,
 ) {
     val context = LocalContext.current
     val palette = LocalTvPalette.current
@@ -242,7 +245,7 @@ private fun HomeContent(
             }
             // С пульта тракт переключается на микрофон пульта дольше: пока AudioRecord
             // не отдал реальные данные, SpeechRecognizer стартует вхолостую (баг 2.6.14).
-            val settle = if (voiceFromRemote) 900L else 400L
+            val settle = if (voiceFromRemote) 900L else voiceSettleMs.toLong()
             android.util.Log.i("VoiceSearch", "trigger remote=$voiceFromRemote resumed after ${waited}ms, settle=${settle}ms")
             delay(settle)
             if (!voiceVisible) beginVoice()
