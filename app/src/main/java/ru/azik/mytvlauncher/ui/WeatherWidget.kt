@@ -32,8 +32,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -94,7 +96,7 @@ private val PALETTES = mapOf(
     ),
 )
 
-private val DaysHeight = 74.dp
+private val DaysHeight = 96.dp
 
 @Composable
 fun WeatherWidget(
@@ -207,28 +209,37 @@ fun WeatherWidget(
 @Composable
 private fun DayColumn(day: DayForecast, highlight: Boolean) {
     val palette = LocalTvPalette.current
-    val onScene = if (palette.isLight) palette.textPrimary else Color(0xFFF4F8FD)
+    val legend = if (highlight) palette.accentAlt else Color(0xFF0F1319).copy(alpha = 0.78f)
+    // Цифры всегда тёмные с мягкой тенью: читаются и на голубом небе, и на светлых темах.
+    val digits = TextStyle(
+        color = Color(0xFF0E1218),
+        shadow = Shadow(color = Color(0x73000000), offset = Offset(0f, 1f), blurRadius = 3f),
+    )
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .width(49.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (highlight) palette.glassTop.copy(alpha = 0.2f) else Color.Transparent)
-            .padding(vertical = 6.dp)
+            .width(54.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (highlight) palette.glassTop.copy(alpha = 0.22f) else Color.Transparent)
+            .padding(vertical = 8.dp),
     ) {
         Text(
             text = if (highlight) "сегодня" else day.label,
-            color = if (highlight) palette.accentAlt else onScene.copy(alpha = 0.8f),
-            fontSize = 10.sp,
+            color = legend,
+            fontSize = 11.sp,
+            fontWeight = if (highlight) FontWeight.SemiBold else FontWeight.Normal,
         )
-        Text(text = day.symbol, fontSize = 18.sp)
+        Spacer(Modifier.height(2.dp))
+        Text(text = day.symbol, fontSize = 21.sp)
+        Spacer(Modifier.height(2.dp))
         Text(
             text = "${day.tMax}°",
-            color = onScene,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = digits.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold),
         )
-        Text(text = "${day.tMin}°", color = onScene.copy(alpha = 0.62f), fontSize = 10.sp)
+        Text(
+            text = "${day.tMin}°",
+            style = digits.copy(fontSize = 13.sp, color = Color(0xFF2B3442)),
+        )
     }
 }
 
@@ -236,10 +247,13 @@ private fun DayColumn(day: DayForecast, highlight: Boolean) {
 private fun Metric(icon: String, label: String, value: String) {
     val palette = LocalTvPalette.current
     val onScene = if (palette.isLight) palette.textPrimary else Color(0xFFF4F8FD)
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(vertical = 7.dp)) {
-        Text(text = icon, fontSize = 12.sp)
-        Text(text = value, color = onScene, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-        Text(text = label, color = onScene.copy(alpha = 0.55f), fontSize = 8.sp)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(vertical = 8.dp, horizontal = 2.dp),
+    ) {
+        Text(text = icon, fontSize = 19.sp)
+        Text(text = value, color = onScene, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Text(text = label, color = onScene.copy(alpha = 0.62f), fontSize = 10.sp)
     }
 }
 

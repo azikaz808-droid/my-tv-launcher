@@ -2,14 +2,21 @@ package ru.azik.mytvlauncher.ui
 
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -24,8 +31,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,7 +80,12 @@ fun SettingsDialog(
                 .fillMaxWidth(0.74f)
                 .clip(RoundedCornerShape(28.dp)),
         ) {
-            Column(modifier = Modifier.padding(28.dp)) {
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = 22.dp, vertical = 18.dp)
+                    .heightIn(max = 900.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 Text(
                     text = "Настройки лаунчера",
                     color = palette.textPrimary,
@@ -103,28 +118,26 @@ fun SettingsDialog(
                 }
 
                 Spacer(Modifier.height(10.dp))
-                SectionTitle("Виджеты")
+                SectionTitle("Виджеты (максимум $MAX_WIDGETS)")
                 ToggleRow(
                     title = "Часы",
                     checked = prefs.showClock,
                     onChange = { onPrefsChange(prefs.copy(showClock = it)) },
                     modifier = Modifier.focusRequester(firstFocus),
                 )
-                ToggleRow(
-                    title = "Погода (Смоленск, 7 дней)",
-                    checked = prefs.showWeather,
-                    onChange = { onPrefsChange(prefs.copy(showWeather = it)) },
-                )
-                ToggleRow(
-                    title = "Крипта (CoinGecko)",
-                    checked = prefs.showCrypto,
-                    onChange = { onPrefsChange(prefs.copy(showCrypto = it)) },
-                )
-                ToggleRow(
-                    title = "Спорт (футбол, лыжи, биатлон)",
-                    checked = prefs.showSport,
-                    onChange = { onPrefsChange(prefs.copy(showSport = it)) },
-                )
+                WidgetCatalog.forEach { (id, label) ->
+                    val enabled = prefs.has(id)
+                    val blocked = !enabled && prefs.widgets.size >= MAX_WIDGETS
+                    ToggleRow(
+                        title = if (blocked) "$label — лимит" else label,
+                        checked = enabled,
+                        onChange = { checked ->
+                            if (checked && prefs.widgets.size >= MAX_WIDGETS) return@ToggleRow
+                            val next = if (checked) prefs.widgets + id else prefs.widgets - id
+                            onPrefsChange(prefs.copy(widgets = next.take(MAX_WIDGETS)))
+                        },
+                    )
+                }
 
                 Spacer(Modifier.height(10.dp))
                 Text(
@@ -150,6 +163,44 @@ fun SettingsDialog(
                         Text("+", color = palette.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     }
                 }
+
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Прозрачность подложек иконок",
+                    color = palette.textPrimary,
+                    fontSize = 16.sp,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(top = 8.dp),
+                ) {
+                    FocusPill(onClick = { onPrefsChange(prefs.copy(iconOpacity = (prefs.iconOpacity - 0.05f).coerceIn(0.10f, 1f))) }) {
+                        Text("−", color = palette.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text(
+                        text = "${(prefs.iconOpacity * 100).roundToInt()}%",
+                        color = palette.textPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    FocusPill(onClick = { onPrefsChange(prefs.copy(iconOpacity = (prefs.iconOpacity + 0.05f).coerceIn(0.10f, 1f))) }) {
+                        Text("+", color = palette.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                SectionTitle("Источники виджетов")
+                PrefTextField(
+                    label = "ID YouTube-канала",
+                    value = prefs.ytChannel,
+                    onChange = { onPrefsChange(prefs.copy(ytChannel = it.trim())) },
+                )
+                PrefTextField(
+                    label = "TMDB-токен (пусто = TVMaze)",
+                    value = prefs.tmdbToken,
+                    onChange = { onPrefsChange(prefs.copy(tmdbToken = it.trim())) },
+                )
 
                 Spacer(Modifier.height(14.dp))
                 SectionTitle("Плитки")
@@ -279,5 +330,41 @@ private fun CompactPill(title: String, onClick: () -> Unit) {
     val palette = LocalTvPalette.current
     FocusPill(onClick = onClick) {
         Text(title, color = palette.textPrimary, fontSize = 15.sp)
+    }
+}
+
+/** Поле ввода для настроек: ID канала, токен TMDB. */
+@Composable
+private fun PrefTextField(label: String, value: String, onChange: (String) -> Unit) {
+    val palette = LocalTvPalette.current
+    var focused by remember { mutableStateOf(false) }
+    Column(Modifier.padding(top = 8.dp)) {
+        Text(label, color = palette.textSecondary, fontSize = 12.sp)
+        BasicTextField(
+            value = value,
+            onValueChange = onChange,
+            singleLine = true,
+            cursorBrush = SolidColor(palette.accent),
+            textStyle = TextStyle(color = palette.textPrimary, fontSize = 15.sp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(palette.glassTint.copy(alpha = 0.5f))
+                .border(
+                    width = if (focused) 2.dp else 1.dp,
+                    color = if (focused) palette.focus else palette.cardBorder,
+                    shape = RoundedCornerShape(10.dp),
+                )
+                .onFocusChanged { focused = it.isFocused }
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            decorationBox = { inner ->
+                if (value.isBlank()) {
+                    Text("не задано", color = palette.textSecondary.copy(alpha = 0.6f), fontSize = 15.sp)
+                } else {
+                    inner()
+                }
+            },
+        )
     }
 }

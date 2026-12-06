@@ -177,6 +177,8 @@ fun AppTile(
     onLongClick: (() -> Unit)? = null,
     /** Режим перемещения: плитка подсвечивается акцентом, даже когда фокус ушёл на оверлей. */
     highlight: Boolean = false,
+    /** Прозрачность подложки плитки; иконка и подпись остаются непрозрачными. */
+    backgroundAlpha: Float = 1f,
 ) {
     val context = LocalContext.current
     val palette = LocalTvPalette.current
@@ -245,7 +247,13 @@ fun AppTile(
             modifier = Modifier
                 .size(iconSize)
                 .clip(CircleShape)
-                .background(roundIcon?.background ?: palette.cardBottom)
+                .background(
+                    when {
+                        roundIcon?.background != null ->
+                            roundIcon.background.copy(alpha = roundIcon.background.alpha * backgroundAlpha)
+                        else -> palette.cardBottom.copy(alpha = backgroundAlpha)
+                    }
+                )
                 .border(
                     width = if (focused || highlight) 3.dp else 1.dp,
                     color = when {

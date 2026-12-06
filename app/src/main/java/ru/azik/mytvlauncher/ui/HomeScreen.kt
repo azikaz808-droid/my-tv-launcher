@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -61,9 +62,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import ru.azik.mytvlauncher.data.AppEntry
 import ru.azik.mytvlauncher.data.AppRepository
+import ru.azik.mytvlauncher.data.ChannelsProvider
 import ru.azik.mytvlauncher.data.CryptoProvider
 import ru.azik.mytvlauncher.data.CryptoSnapshot
 import ru.azik.mytvlauncher.data.NetworkKind
+import ru.azik.mytvlauncher.data.MoviesProvider
 import ru.azik.mytvlauncher.data.NetworkStatus
 import ru.azik.mytvlauncher.data.ShellActions
 import ru.azik.mytvlauncher.data.SportsProvider
@@ -72,6 +75,7 @@ import ru.azik.mytvlauncher.data.TilePrefs
 import ru.azik.mytvlauncher.data.WallpaperProvider
 import ru.azik.mytvlauncher.data.WeatherInfo
 import ru.azik.mytvlauncher.data.WeatherProvider
+import ru.azik.mytvlauncher.data.YouTubeProvider
 import ru.azik.mytvlauncher.ui.theme.LocalTvPalette
 import ru.azik.mytvlauncher.ui.theme.MyTvLauncherTheme
 import ru.azik.mytvlauncher.ui.theme.TvPalette
@@ -84,12 +88,30 @@ import java.util.Locale
 
 data class LauncherPrefs(
     val showClock: Boolean = true,
-    val showWeather: Boolean = true,
-    val showCrypto: Boolean = true,
-    val showSport: Boolean = true,
+    /** Какие виджеты показывать (максимум 3), в порядке отображения. */
+    val widgets: List<String> = listOf("weather", "crypto", "sport"),
     val widgetOpacity: Float = 1f,
+    /** Прозрачность подложек плиток приложений (иконки и текст остаются чёткими). */
+    val iconOpacity: Float = 1f,
     val theme: String = "dark-blue",
+    val ytChannel: String = "UC_x5XG1OV2P6uZZ5FSM9Ttw",
+    val tmdbToken: String = "",
+) {
+    fun has(id: String) = id in widgets
+}
+
+/** Пул виджетов: id → подпись в настройках. */
+val WidgetCatalog: List<Pair<String, String>> = listOf(
+    "weather" to "Погода (Смоленск, 7 дней)",
+    "crypto" to "Крипта (CoinGecko)",
+    "sport" to "Спорт (футбол, лыжи, биатлон)",
+    "youtube" to "YouTube — рекомендации",
+    "movies_seena" to "Seena — новинки кино",
+    "movies_alpac" to "Alpac — топ фильмов",
+    "channels" to "Витрина ТВ — мои каналы",
 )
+
+const val MAX_WIDGETS = 3
 
 /** Высота виджетного ряда: три симметричных виджета. */
 private val WidgetHeight = 336.dp
@@ -145,6 +167,8 @@ private fun HomeContent(
     var crypto by remember { mutableStateOf(CryptoProvider.cached(context)) }
     var network by remember { mutableStateOf(NetworkStatus.read(context)) }
     var sports by remember { mutableStateOf(SportsProvider.cached(context)) }
+    var videos by remember { mutableStateOf(YouTubeProvider.cached(context)) }
+    var movies by remember { mutableStateOf(MoviesProvider.cached(context)) }
     var now by remember { mutableStateOf(Date()) }
     var showAllApps by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -234,6 +258,18 @@ private fun HomeContent(
         while (true) {
             delay(10 * 60_000)
             refresh()
+        }
+    }
+
+    // Медиа-виджеты: YouTube RSS и постеры фильмов (кэш 10–60 минут)
+    LaunchedEffect(prefs.widgets, prefs.ytChannel, prefs.tmdbToken) {
+        if (prefs.has("youtube")) {
+            withContext(Dispatchers.IO) { YouTubeProvider.fetch(context, prefs.ytChannel) }
+                ?.let { videos = it }
+        }
+        if (prefs.has("movies_seena") || prefs.has("movies_alpac")) {
+            withContext(Dispatchers.IO) { MoviesProvider.fetch(context, prefs.tmdbToken) }
+                ?.let { movies = it }
         }
     }
 
@@ -355,7 +391,8 @@ private fun HomeContent(
 
             Spacer(Modifier.height(14.dp))
 
-            if (prefs.showWeather || prefs.showCrypto || prefs.showSport) {
+            if (prefs.widgets.isNotEmpty()) {
+                val alpha = prefs.widgetOpacity.coerceIn(0.10f, 1f)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -363,14 +400,35 @@ private fun HomeContent(
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (prefs.showWeather) {
-                        WeatherCard(weather, Modifier.weight(1f).height(WidgetHeight), prefs.widgetOpacity)
-                    }
-                    if (prefs.showCrypto) {
-                        CryptoCard(crypto, Modifier.weight(1f).height(WidgetHeight), prefs.widgetOpacity)
-                    }
-                    if (prefs.showSport) {
-                        SportsWidget(sports, Modifier.weight(1f).height(WidgetHeight), prefs.widgetOpacity)
+                    prefs.widgets.take(MAX_WIDGETS).forEach { id ->
+                        val cell = Modifier.weight(1f).height(WidgetHeight)
+                        Box(cell.alpha(alpha)) {
+                            when (id) {
+                                "weather" -> WeatherWidget(weather, Modifier.fillMaxSize())
+                                "crypto" -> CryptoWidget(crypto, Modifier.fillMaxSize())
+                                "sport" -> SportsWidget(sports, Modifier.fillMaxSize())
+                                "youtube" -> YouTubeWidget(videos, Modifier.fillMaxSize()) { video ->
+                                    ChannelsProvider.openVideo(context, video.id)
+                                }
+                                "movies_seena", "movies_alpac" -> MoviesWidget(
+                                    title = MoviesProvider.titleFor(id),
+                                    sourcePill = if (prefs.tmdbToken.isNotBlank()) "TMDB" else "TVMaze",
+                                    movies = movies,
+                                    modifier = Modifier.fillMaxSize(),
+                                ) { movie ->
+                                    ChannelsProvider.openMovie(
+                                        context = context,
+                                        movieId = movie.id,
+                                        packageName = MoviesProvider.packageFor(id),
+                                        source = prefs.tmdbToken.isNotBlank(),
+                                    )
+                                }
+                                "channels" -> ChannelsWidget(
+                                    channels = ChannelsProvider.tiles,
+                                    modifier = Modifier.fillMaxSize(),
+                                ) { ChannelsProvider.open(context) }
+                            }
+                        }
                     }
                 }
             }
@@ -401,6 +459,7 @@ private fun HomeContent(
                         installed = entry.installed,
                         showLabel = false,
                         highlight = moving,
+                        backgroundAlpha = prefs.iconOpacity.coerceIn(0.10f, 1f),
                         onClick = { onOpenApp(entry) },
                         onLongClick = { menuEntry = entry },
                         modifier = Modifier
@@ -666,25 +725,43 @@ private fun WallpaperLayer(wallpaper: ImageBitmap?, palette: TvPalette) {
     }
 }
 
+/* getFloat may crash when a key was stored as a string (e.g. edited via su) - read defensively. */
+private fun safeFloat(prefs: android.content.SharedPreferences, key: String, fallback: Float): Float =
+    runCatching { prefs.getFloat(key, fallback) }
+        .getOrElse { prefs.getString(key, null)?.toFloatOrNull() ?: fallback }
+
 private fun readPrefs(context: android.content.Context): LauncherPrefs {
     val prefs = context.getSharedPreferences("launcher_ui", android.content.Context.MODE_PRIVATE)
+    val widgetsRaw = prefs.getString("widgets", null)
+    val widgets = when {
+        widgetsRaw != null -> widgetsRaw.split('|').filter { it.isNotBlank() }.take(MAX_WIDGETS)
+        // обратная совместимость с 2.6.4 и раньше
+        else -> buildList {
+            if (prefs.getBoolean("show_weather", true)) add("weather")
+            if (prefs.getBoolean("show_crypto", true)) add("crypto")
+            if (prefs.getBoolean("show_sport", true)) add("sport")
+        }
+    }
     return LauncherPrefs(
         showClock = prefs.getBoolean("show_clock", true),
-        showWeather = prefs.getBoolean("show_weather", true),
-        showCrypto = prefs.getBoolean("show_crypto", true),
-        showSport = prefs.getBoolean("show_sport", true),
-        widgetOpacity = prefs.getFloat("widget_opacity", 1f),
+        widgets = widgets,
+        widgetOpacity = safeFloat(prefs, "widget_opacity", 1f),
+        iconOpacity = safeFloat(prefs, "icon_opacity", 1f),
         theme = prefs.getString("theme", "dark-blue") ?: "dark-blue",
+        ytChannel = prefs.getString("yt_channel", "UC_x5XG1OV2P6uZZ5FSM9Ttw")
+            ?: "UC_x5XG1OV2P6uZZ5FSM9Ttw",
+        tmdbToken = prefs.getString("tmdb_token", "") ?: "",
     )
 }
 
 private fun savePrefs(context: android.content.Context, value: LauncherPrefs) {
     context.getSharedPreferences("launcher_ui", android.content.Context.MODE_PRIVATE).edit()
         .putBoolean("show_clock", value.showClock)
-        .putBoolean("show_weather", value.showWeather)
-        .putBoolean("show_crypto", value.showCrypto)
-        .putBoolean("show_sport", value.showSport)
+        .putString("widgets", value.widgets.take(MAX_WIDGETS).joinToString("|"))
         .putFloat("widget_opacity", value.widgetOpacity)
+        .putFloat("icon_opacity", value.iconOpacity)
         .putString("theme", value.theme)
+        .putString("yt_channel", value.ytChannel)
+        .putString("tmdb_token", value.tmdbToken)
         .apply()
 }
