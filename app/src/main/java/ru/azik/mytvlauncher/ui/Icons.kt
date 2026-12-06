@@ -239,21 +239,22 @@ object LauncherIcons {
     /** Кнопка перезагрузки: классический круговой рефреш — кольцо с разрывом и стрелкой. */
     val Reboot: ImageVector by lazy {
         vector("reboot") {
-            path(
-                stroke = SolidColor(Color.White),
-                strokeLineWidth = 2.0f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            ) {
-                // Кольцо почти по кругу с разрывом сверху справа (по часовой стрелке).
-                moveTo(17.9f, 5.6f)
-                arcTo(6.5f, 6.5f, 0f, true, false, 6.1f, 5.6f)
-            }
+            // Замкнутая залитая фигура (Material «refresh»): кольцо с разрывом
+            // и наконечником-стрелкой. Заливка рендерится ровно при любом размере.
             path(fill = SolidColor(Color.White)) {
-                // Наконечник стрелки у верхней точки разрыва.
-                moveTo(19.6f, 2.6f)
-                lineTo(21.2f, 8.6f)
-                lineTo(15.1f, 7.1f)
+                moveTo(17.65f, 6.35f)
+                curveTo(16.2f, 4.9f, 14.21f, 4f, 12f, 4f)
+                curveTo(7.58f, 4f, 4.01f, 7.58f, 4.01f, 12f)
+                curveTo(4.01f, 16.42f, 7.58f, 20f, 12f, 20f)
+                curveTo(15.73f, 20f, 18.84f, 17.45f, 19.73f, 14f)
+                horizontalLineTo(17.65f)
+                curveTo(16.83f, 16.33f, 14.61f, 18f, 12f, 18f)
+                curveTo(8.69f, 18f, 6f, 15.31f, 6f, 12f)
+                curveTo(6f, 8.69f, 8.69f, 6f, 12f, 6f)
+                curveTo(13.66f, 6f, 15.14f, 6.69f, 16.22f, 7.78f)
+                lineTo(13f, 11f)
+                horizontalLineTo(20f)
+                verticalLineTo(4f)
                 close()
             }
         }

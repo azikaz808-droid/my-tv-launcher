@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -352,6 +353,9 @@ private fun HomeContent(
             LazyRow(
                 state = listState,
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
+                // Крайним плиткам нужен запас, иначе их фокусное увеличение
+                // обрезается границей LazyRow и выглядит как полоса у края экрана.
+                contentPadding = PaddingValues(horizontal = 36.dp),
             ) {
                 items(visibleApps.size) { index ->
                     val entry = visibleApps[index]
