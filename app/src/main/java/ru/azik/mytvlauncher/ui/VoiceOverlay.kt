@@ -47,7 +47,8 @@ fun VoiceOverlay(
     listening: Boolean,
     partial: String?,
     error: String?,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    onRetry: (() -> Unit)? = null
 ) {
     val transition = rememberInfiniteTransition(label = "voicePulse")
     val pulse by transition.animateFloat(
@@ -124,7 +125,7 @@ fun VoiceOverlay(
 
                 Text(
                     text = if (error != null) {
-                        "Проверьте микрофон или повторите попытку"
+                        "Не расслышал, попробуйте ещё раз"
                     } else {
                         "Скажите название канала, фильма или видео"
                     },
@@ -139,6 +140,9 @@ fun VoiceOverlay(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (error != null && onRetry != null) {
+                        TextButton(onClick = onRetry) { Text("Сказать ещё раз", fontSize = 16.sp) }
+                    }
                     TextButton(onClick = onCancel) { Text("Отмена", fontSize = 16.sp) }
                 }
             }

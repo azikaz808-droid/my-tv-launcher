@@ -33,6 +33,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
@@ -328,19 +330,33 @@ fun ChannelsWidget(
                     row.forEach { channel ->
                         val interaction = remember { MutableInteractionSource() }
                         val focused by interaction.collectIsFocusedAsState()
+                        // Фокус должен читаться на любой теме: яркая голубая рамка 4 dp,
+                        // свечение, белая подложка и лёгкое увеличение, как у плиток приложений.
+                        val ring = Color(0xFF4FB2FF)
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .clip(RoundedCornerShape(16.dp))
+                                .padding(3.dp)
+                                .graphicsLayer {
+                                    scaleX = if (focused) 1.05f else 1f
+                                    scaleY = if (focused) 1.05f else 1f
+                                }
+                                .shadow(
+                                    elevation = if (focused) 16.dp else 0.dp,
+                                    shape = RoundedCornerShape(14.dp),
+                                    ambientColor = ring,
+                                    spotColor = ring,
+                                )
+                                .clip(RoundedCornerShape(14.dp))
                                 .background(
-                                    Color(0xFFF4F7FB).copy(alpha = if (focused) 1f else 0.93f)
+                                    if (focused) Color(0xFFFFFFFF) else Color(0xFFF4F7FB).copy(alpha = 0.93f)
                                 )
                                 .border(
-                                    width = if (focused) 3.dp else 0.dp,
-                                    color = if (focused) palette.focus else Color.Transparent,
-                                    shape = RoundedCornerShape(16.dp),
+                                    width = if (focused) 4.dp else 1.dp,
+                                    color = if (focused) ring else Color(0x33000000),
+                                    shape = RoundedCornerShape(14.dp),
                                 )
                                 .clickable(interactionSource = interaction, indication = null) { onChannel(channel) }
                                 .focusable(interactionSource = interaction),
@@ -355,7 +371,7 @@ fun ChannelsWidget(
                                         painter = painterResource(channel.logoRes),
                                         contentDescription = channel.name,
                                         contentScale = ContentScale.Fit,
-                                        modifier = Modifier.fillMaxSize().padding(8.dp),
+                                        modifier = Modifier.fillMaxSize().padding(if (focused) 10.dp else 8.dp),
                                     )
                                 } else {
                                     Text(channel.emoji, fontSize = 26.sp)
@@ -364,7 +380,7 @@ fun ChannelsWidget(
                             Text(
                                 channel.name,
                                 style = TextStyle(
-                                    color = Color(0xFF1B2230),
+                                    color = if (focused) Color(0xFF0B1D33) else Color(0xFF1B2230),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                 ),

@@ -175,8 +175,37 @@ private fun HomeContent(
     var showSettings by remember { mutableStateOf(false) }
     var showVoiceMenu by remember { mutableStateOf(false) }
     var voiceQuery by remember { mutableStateOf("") }
+    // Наш собственный оверлей распознавания: никаких переходов в системный поиск Google.
+    var voiceVisible by remember { mutableStateOf(false) }
+    var voicePartial by remember { mutableStateOf<String?>(null) }
+    var voiceError by remember { mutableStateOf<String?>(null) }
 
     val voiceController = remember { VoiceSearchController(context) }
+
+    val beginVoice: () -> Unit = {
+        voiceVisible = true
+        voicePartial = null
+        voiceError = null
+        startVoice(
+            controller = voiceController,
+            onPartial = { voicePartial = it },
+            onResult = { query ->
+                voiceQuery = query
+                voicePartial = null
+                voiceVisible = false
+                val available = SearchDispatcher.available(context)
+                when {
+                    available.size >= 2 -> showVoiceMenu = true
+                    available.size == 1 -> SearchDispatcher.dispatch(context, available.first(), query)
+                        ?.let { onToast(it) }
+                    else -> onToast("Нет приложений с поиском")
+                }
+            },
+            onFailed = { message ->
+                voiceError = message
+            }
+        )
+    }
 
     val allTiles = remember(allEntries, extraKeys) {
         allEntries + extraKeys.mapNotNull { repository.resolvePackage(it) }
@@ -354,20 +383,7 @@ private fun HomeContent(
 
                 // Три одинаковых квадрата: голос, сеть, настройки (прозрачность — как у иконок плиток)
                 val chipAlpha = prefs.iconOpacity.coerceIn(0.10f, 1f)
-                SquareChip(LauncherIcons.Mic, alpha = chipAlpha) {
-                    startVoice(context, voiceController, onToast) { query ->
-                        voiceQuery = query
-                        val available = SearchDispatcher.available(context)
-                        if (available.size >= 2) {
-                            showVoiceMenu = true
-                        } else if (available.size == 1) {
-                            SearchDispatcher.dispatch(context, available.first(), query)
-                                ?.let { onToast(it) }
-                        } else {
-                            onToast("Нет приложений с поиском")
-                        }
-                    }
-                }
+                SquareChip(LauncherIcons.Mic, alpha = chipAlpha) { beginVoice() }
                 Spacer(Modifier.width(12.dp))
                 SquareChip(
                     icon = if (network.kind == NetworkKind.ETHERNET) LauncherIcons.Cable else LauncherIcons.Wifi,
@@ -603,6 +619,19 @@ private fun HomeContent(
             )
         }
 
+        if (voiceVisible) {
+            VoiceOverlay(
+                listening = voiceError == null && voicePartial == null,
+                partial = voicePartial,
+                error = voiceError,
+                onCancel = {
+                    voiceVisible = false
+                    voiceController.stop()
+                },
+                onRetry = { beginVoice() },
+            )
+        }
+
         if (showVoiceMenu) {
             VoiceMenuDialog(
                 query = voiceQuery,
@@ -618,28 +647,24 @@ private fun HomeContent(
 }
 
 private fun startVoice(
-    context: android.content.Context,
     controller: VoiceSearchController,
-    onToast: (String) -> Unit,
+    onPartial: (String) -> Unit,
     onResult: (String) -> Unit,
+    onFailed: (String) -> Unit,
 ) {
-    if (!controller.isAvailable() || !controller.hasMicPermission()) {
-        VoiceSearchController.openSystemVoice(context)
-        onToast("Открываю системный голосовой поиск")
+    // Остаёмся в своём оверлее: системный ACTION_VOICE_COMMAND больше не вызываем.
+    if (!controller.hasMicPermission()) {
+        onFailed("Нет разрешения на микрофон")
+        return
+    }
+    if (!controller.isAvailable()) {
+        onFailed("Распознавание речи недоступно")
         return
     }
     controller.start(
-        onPartial = {},
+        onPartial = onPartial,
         onResult = onResult,
-        onFailed = { message ->
-            // SpeechRecognizer на этой прошивке капризен: после автоповтора ошибки
-            // отдаём пользователю родной поиск Google (katniss), он слышит лучше.
-            if (VoiceSearchController.openSystemVoice(context)) {
-                onToast("Открываю голосовой поиск Google")
-            } else {
-                onToast(message)
-            }
-        },
+        onFailed = onFailed,
     )
 }
 

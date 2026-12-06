@@ -12,7 +12,6 @@ import android.speech.RecognitionListener
 import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.widget.Toast
 
 /**
  * Обёртка над SpeechRecognizer: слушает микрофон, отдаёт промежуточный и финальный текст.
@@ -196,24 +195,4 @@ class VoiceSearchController(private val context: Context) {
         else -> "Ошибка распознавания ($code)"
     }
 
-    companion object {
-        /**
-         * Родной голосовой поиск Google (katniss) — тот же, что открывает кнопка
-         * микрофона на пульте. Используется как fallback, когда SpeechRecognizer
-         * так и не смог ничего распознать.
-         */
-        fun openSystemVoice(context: Context): Boolean {
-            val candidates = listOf(
-                Intent(Intent.ACTION_VOICE_COMMAND),
-                Intent(Intent.ACTION_ASSIST),
-                Intent(Intent.ACTION_WEB_SEARCH),
-            )
-            for (intent in candidates) {
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                if (runCatching { context.startActivity(intent) }.isSuccess) return true
-            }
-            Toast.makeText(context, "Системный голосовой поиск недоступен", Toast.LENGTH_SHORT).show()
-            return false
-        }
-    }
 }
