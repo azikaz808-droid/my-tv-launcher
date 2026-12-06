@@ -176,7 +176,77 @@ private val Graphite = TvPalette(
     glassTint = Color(0x660A0C0F),
 )
 
-val TvThemes: List<TvPalette> = listOf(DarkBlue, Oled, Light, Neon, Emerald, Graphite)
+private val Beige = TvPalette(
+    id = "beige",
+    title = "Светло-бежевая",
+    isLight = true,
+    scrimTop = Color(0xE6F7F1E6),
+    scrimMid = Color(0xF0F1E8DA),
+    scrimBottom = Color(0xF7E8DCCA),
+    cardTop = Color(0xFFFCF7EF),
+    cardBottom = Color(0xFFF0E6D4),
+    cardBorder = Color(0x33120E08),
+    textPrimary = Color(0xFF2A2118),
+    textSecondary = Color(0x99443A2C),
+    accent = Color(0xFF9C641F),
+    accentAlt = Color(0xFF7A4F17),
+    focus = Color(0xFF2A2118),
+    glassTop = Color(0x99FFFFFF),
+    glassBottom = Color(0x44FFFFFF),
+    glassBorder = Color(0x55120E08),
+    glassTint = Color(0x4DFFFFFF),
+    up = Color(0xFF1E8E4E),
+    down = Color(0xFFC0392B),
+)
+
+private val Crimson = TvPalette(
+    id = "crimson",
+    title = "Малиновая",
+    isLight = false,
+    scrimTop = Color(0xE6140510),
+    scrimMid = Color(0xF0180712),
+    scrimBottom = Color(0xF70C0309),
+    cardTop = Color(0xF5260A19),
+    cardBottom = Color(0xF5140510),
+    cardBorder = Color(0x40FF6FA8),
+    textPrimary = Color(0xFFFFF1F6),
+    textSecondary = Color(0x99E0A8BF),
+    accent = Color(0xFFFF4F8B),
+    accentAlt = Color(0xFFFF9CC2),
+    focus = Color(0xFFFFC2D8),
+    glassTop = Color(0x3DFFFFFF),
+    glassBottom = Color(0x0FFFFFFF),
+    glassBorder = Color(0x40FF6FA8),
+    glassTint = Color(0x6612060D),
+    up = Color(0xFF3DDC84),
+    down = Color(0xFFFF6B6B),
+)
+
+private val DarkBrown = TvPalette(
+    id = "dark-brown",
+    title = "Тёмно-коричневая",
+    isLight = false,
+    scrimTop = Color(0xE616100A),
+    scrimMid = Color(0xF01D150D),
+    scrimBottom = Color(0xF70E0906),
+    cardTop = Color(0xF5261B11),
+    cardBottom = Color(0xF5181108),
+    cardBorder = Color(0x40E0C39A),
+    textPrimary = Color(0xFFF6EDE2),
+    textSecondary = Color(0x99C9B49A),
+    accent = Color(0xFFD9A46A),
+    accentAlt = Color(0xFF8FBF9F),
+    focus = Color(0xFFFFE2BC),
+    glassTop = Color(0x33FFF1DC),
+    glassBottom = Color(0x0AFFF1DC),
+    glassBorder = Color(0x40E0C39A),
+    glassTint = Color(0x66140D07),
+    up = Color(0xFF57B87A),
+    down = Color(0xFFE0654F),
+)
+
+val TvThemes: List<TvPalette> =
+    listOf(DarkBlue, Oled, Light, Beige, Crimson, DarkBrown, Neon, Emerald, Graphite)
 
 val DefaultPalette: TvPalette = DarkBlue
 

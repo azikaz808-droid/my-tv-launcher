@@ -1,14 +1,9 @@
 package ru.azik.mytvlauncher.ui
 
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,7 +16,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -32,7 +33,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -42,7 +42,6 @@ import ru.azik.mytvlauncher.data.SportKind
 import ru.azik.mytvlauncher.data.SportsProvider
 import ru.azik.mytvlauncher.data.SportsSnapshot
 import ru.azik.mytvlauncher.ui.theme.LocalTvPalette
-import kotlin.math.ceil
 
 private val RowHeight = 44.dp
 private val DividerHeight = 1.dp
@@ -141,41 +140,34 @@ fun SportsWidget(
 }
 
 /**
- * Лента крутится по кругу: рисуем столько копий списка, сколько нужно,
- * чтобы заполнить видимую область, и гоняем сдвиг ровно на высоту одной копии.
- * В конце цикла картинка совпадает с началом — стыка не видно.
+ * Бесшовный цикл: список дублируется (`events + events`), LazyColumn медленно
+ * прокручивается на одну строку за шаг. Когда первая копия пройдена целиком,
+ * позиция сбрасывается в начало — визуально это тот же кадр, стыка не видно.
  */
 @Composable
 private fun Ticker(events: List<SportEvent>, modifier: Modifier = Modifier) {
+    val infinite = remember(events) { events + events }
+    val state = rememberLazyListState()
     val density = LocalDensity.current
     val pitch = with(density) { (RowHeight + DividerHeight).toPx() }
-    val copyHeight = events.size * pitch
 
-    BoxWithConstraints(modifier.clipToBounds()) {
-        val viewport = constraints.maxHeight.toFloat()
-        val copies = ceil(viewport / copyHeight).toInt().coerceIn(1, 8) + 1
-        val loop = copyHeight
-
-        val transition = rememberInfiniteTransition(label = "sport-ticker")
-        val shift by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = loop,
-            animationSpec = infiniteRepeatable(
-                animation = tween(
-                    durationMillis = (events.size * 3800).coerceIn(12_000, 180_000),
-                    easing = LinearEasing,
-                ),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "sport-shift",
-        )
-
-        Column(Modifier.graphicsLayer { translationY = -shift }) {
-            repeat(copies) {
-                for (event in events) {
-                    EventRow(event)
-                }
+    LaunchedEffect(infinite) {
+        if (events.size < 2) return@LaunchedEffect
+        var moved = 0
+        while (true) {
+            state.animateScrollBy(pitch, tween(durationMillis = 2_200, easing = LinearEasing))
+            moved++
+            if (moved >= events.size) {
+                moved = 0
+                state.scrollToItem(0, 0)
             }
+            delay(40)
+        }
+    }
+
+    LazyColumn(state = state, modifier = modifier) {
+        items(infinite.size) { index ->
+            EventRow(infinite[index])
         }
     }
 }
@@ -201,7 +193,11 @@ private fun EventRow(event: SportEvent) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = SportsProvider.timeText(event.startAt),
+                text = if (event.timeKnown) {
+                    SportsProvider.timeText(event.startAt)
+                } else {
+                    SportsProvider.dateText(event.startAt)
+                },
                 color = palette.textPrimary,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,

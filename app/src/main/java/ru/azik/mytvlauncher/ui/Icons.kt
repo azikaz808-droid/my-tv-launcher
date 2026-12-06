@@ -236,22 +236,24 @@ object LauncherIcons {
         }
     }
 
-    /** Кнопка перезагрузки: дуга почти по кругу + указатель направления. */
+    /** Кнопка перезагрузки: классический круговой рефреш — кольцо с разрывом и стрелкой. */
     val Reboot: ImageVector by lazy {
         vector("reboot") {
             path(
                 stroke = SolidColor(Color.White),
-                strokeLineWidth = 2.1f,
+                strokeLineWidth = 2.0f,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round,
             ) {
-                moveTo(6.6f, 8.4f)
-                arcTo(6.6f, 6.6f, 0f, true, true, 17.4f, 8.4f)
+                // Кольцо почти по кругу с разрывом сверху справа (по часовой стрелке).
+                moveTo(17.9f, 5.6f)
+                arcTo(6.5f, 6.5f, 0f, true, false, 6.1f, 5.6f)
             }
             path(fill = SolidColor(Color.White)) {
-                moveTo(19.2f, 4.6f)
-                lineTo(19.2f, 11.2f)
-                lineTo(13.4f, 8f)
+                // Наконечник стрелки у верхней точки разрыва.
+                moveTo(19.6f, 2.6f)
+                lineTo(21.2f, 8.6f)
+                lineTo(15.1f, 7.1f)
                 close()
             }
         }

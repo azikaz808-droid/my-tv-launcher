@@ -6,6 +6,7 @@ import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.ByteArrayInputStream
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
@@ -14,6 +15,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.zip.ZipInputStream
 
 enum class SportKind { FOOTBALL, SKI, BIATHLON }
 
@@ -26,6 +28,8 @@ data class SportEvent(
     val startAt: Long,
     val live: Boolean = false,
     val score: String? = null,
+    /** false — источник знает только дату (календарь FIS), время не показываем. */
+    val timeKnown: Boolean = true,
 )
 
 data class SportsSnapshot(
@@ -113,6 +117,9 @@ object SportsProvider {
     fun timeText(epochMs: Long): String =
         SimpleDateFormat("HH:mm", Locale.getDefault()).apply { timeZone = msk }.format(Date(epochMs))
 
+    fun dateText(epochMs: Long): String =
+        SimpleDateFormat("dd.MM", Locale.getDefault()).apply { timeZone = msk }.format(Date(epochMs))
+
     fun dayText(epochMs: Long): String =
         SimpleDateFormat("d MMM", Locale("ru")).apply { timeZone = msk }.format(Date(epochMs))
 
@@ -135,13 +142,25 @@ object SportsProvider {
         val now = System.currentTimeMillis()
         val events = ArrayList<SportEvent>()
 
-        // 1) Футбол: сначала FotMob, при любой ошибке — Flashscore.
-        val football = fotMobFootball(now) ?: flashscoreFootball(now)
-        football?.let { events += it }
+        // 1) Футбол топ-5: football-data.org (если есть токен) → FotMob → Flashscore.
+        var top5FromApi = false
+        val top5 = footballData(context, now)
+        if (top5 != null && top5.isNotEmpty()) {
+            events += top5
+            top5FromApi = true
+        } else {
+            fotMobFootball(now)?.let { events += it }
+        }
+        // РПЛ на бесплатном тарифе football-data.org нет — добираем из Flashscore.
+        flashscoreFootball(now, rplOnly = top5FromApi)?.let { events += it }
 
-        // 2) Зимние виды — только Flashscore.
-        eventList(text(feedUrl(40)), SportKind.SKI, now, null)?.let { events += it.take(16) }
-        eventList(text(feedUrl(41)), SportKind.BIATHLON, now, null)?.let { events += it.take(16) }
+        // 2) Биатлон: sportapi biathlonresults.com, при сбое — фид Flashscore.
+        val biathlon = ibuEvents(now) ?: eventList(text(feedUrl(41)), SportKind.BIATHLON, now, null)
+        biathlon?.let { events += it.take(16) }
+
+        // 3) Лыжи: календарь FIS Public API, при сбое — фид Flashscore.
+        val ski = fisCalendar(now) ?: eventList(text(feedUrl(40)), SportKind.SKI, now, null)
+        ski?.let { events += it.take(16) }
 
         val sorted = events
             .distinctBy { it.id }
@@ -267,10 +286,221 @@ object SportsProvider {
 
     fun isTopTeam(name: String): Boolean = TOP_TEAMS.any { name.contains(it, ignoreCase = true) }
 
+    // ------------------------------------------------------ football-data.org
+
+    /**
+     * Топ-5 лиг из football-data.org (v4). Бесплатный тариф требует токен
+     * `X-Auth-Token`: его кладут в `sports_prefs` под ключом `fd_token`.
+     * Если токена нет — сразу уходим на FotMob/Flashscore.
+     */
+    private const val FD_BASE = "https://api.football-data.org/v4/matches?date="
+    private const val KEY_FD_TOKEN = "fd_token"
+
+    private val FD_COMPETITIONS = mapOf(
+        "Premier League" to "АПЛ",
+        "LaLiga" to "Ла Лига",
+        "Primera Division" to "Ла Лига",
+        "Bundesliga" to "Бундеслига",
+        "Serie A" to "Серия А",
+        "Ligue 1" to "Лига 1",
+        "Eredivisie" to "Эредивизи",
+    )
+
+    fun footballDataToken(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_FD_TOKEN, null)?.trim().orEmpty()
+
+    private fun footballData(context: Context, now: Long): List<SportEvent>? {
+        val token = footballDataToken(context)
+        if (token.isEmpty()) return null
+        val result = ArrayList<SportEvent>()
+        for (offset in 0..2) {
+            val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = msk }
+                .format(Date(now + offset * 24L * 60 * 60_000L))
+            val body = httpText(FD_BASE + date, mapOf("X-Auth-Token" to token)) ?: continue
+            parseFootballData(body)?.let { result += it }
+            if (result.size >= MAX_EVENTS) break
+        }
+        return result.ifEmpty { null }
+    }
+
+    private fun parseFootballData(body: String): List<SportEvent>? = runCatching {
+        val matches = JSONObject(body).optJSONArray("matches") ?: return null
+        val result = ArrayList<SportEvent>()
+        for (i in 0 until matches.length()) {
+            val match = matches.optJSONObject(i) ?: continue
+            val competition = match.optJSONObject("competition")?.optString("name").orEmpty()
+            val label = FD_COMPETITIONS[competition.trim()] ?: continue
+            val start = isoMillis(match.optString("utcDate")) ?: continue
+            val home = match.optJSONObject("homeTeam")?.let {
+                it.optString("shortName").ifBlank { it.optString("name") }
+            }.orEmpty().trim()
+            val away = match.optJSONObject("awayTeam")?.let {
+                it.optString("shortName").ifBlank { it.optString("name") }
+            }.orEmpty().trim()
+            if (home.isEmpty() || away.isEmpty()) continue
+            val status = match.optString("status")
+            val live = status == "IN_PLAY" || status == "PAUSED"
+            val finished = status == "FINISHED"
+            val full = match.optJSONObject("score")?.optJSONObject("fullTime")
+            val homeScore = full?.optInt("home", -1) ?: -1
+            val awayScore = full?.optInt("away", -1) ?: -1
+            val score = if ((live || finished) && homeScore >= 0 && awayScore >= 0) {
+                "$homeScore:$awayScore"
+            } else {
+                null
+            }
+            result += SportEvent(
+                id = "fd-" + match.optLong("id"),
+                kind = SportKind.FOOTBALL,
+                league = label,
+                title = "${localize(home)} — ${localize(away)}",
+                venue = dayText(start),
+                startAt = start,
+                live = live,
+                score = score,
+            )
+        }
+        result.sortedBy { it.startAt }
+    }.getOrNull()
+
+    private fun isoMillis(raw: String): Long? = runCatching {
+        if (raw.isBlank()) return null
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+            .apply { timeZone = TimeZone.getTimeZone("UTC") }
+            .parse(raw)?.time
+    }.getOrNull()
+
+    // ------------------------------------------------------------- IBU (sportapi)
+
+    private const val IBU_BASE = "https://biathlonresults.com/modules/sportapi/"
+    private const val IBU_KEY = "88a3ac6f-84c0-4e2d-a500-535f77e73875"
+
+    private fun ibuHeaders(): Map<String, String> = mapOf(
+        "apikey" to IBU_KEY,
+        "Accept" to "application/json",
+        "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+    )
+
+    /** Сезон IBU кодируется двумя последними цифрами годов: 2026/27 -> «2627». */
+    private fun ibuSeason(now: Long): String {
+        val calendar = java.util.Calendar.getInstance(msk).apply { timeInMillis = now }
+        val year = calendar.get(java.util.Calendar.YEAR)
+        val month = calendar.get(java.util.Calendar.MONTH) + 1
+        val startYear = if (month >= 7) year else year - 1
+        return String.format(Locale.US, "%02d%02d", startYear % 100, (startYear + 1) % 100)
+    }
+
+    private fun ibuEvents(now: Long): List<SportEvent>? = runCatching {
+        val eventsRaw = httpText(
+            IBU_BASE + "api/Events?SeasonId=" + ibuSeason(now) + "&Level=1",
+            ibuHeaders(),
+        ) ?: return null
+        val events = runCatching { JSONArray(eventsRaw) }.getOrNull() ?: return null
+        val result = ArrayList<SportEvent>()
+        for (i in 0 until events.length()) {
+            val event = events.optJSONObject(i) ?: continue
+            val from = isoMillis(event.optString("StartDate")) ?: continue
+            val to = isoMillis(event.optString("EndDate")) ?: from
+            if (to < now - 24L * 60 * 60_000L || from > now + 7L * 24 * 60 * 60_000L) continue
+            val eventId = event.optString("EventId")
+            if (eventId.isEmpty()) continue
+            val place = event.optString("Description").substringBefore("(").trim()
+            val racesRaw = httpText(IBU_BASE + "api/Competitions?EventId=" + eventId, ibuHeaders()) ?: continue
+            val races = runCatching { JSONArray(racesRaw) }.getOrNull() ?: continue
+            for (j in 0 until races.length()) {
+                val race = races.optJSONObject(j) ?: continue
+                val start = isoMillis(race.optString("StartTime")) ?: continue
+                if (start < now - 3L * 60 * 60_000L) continue
+                result += SportEvent(
+                    id = "ibu-" + race.optString("RaceId"),
+                    kind = SportKind.BIATHLON,
+                    league = "Кубок мира",
+                    title = race.optString("Description").ifBlank { "Гонка" },
+                    venue = place,
+                    startAt = start,
+                    live = race.optBoolean("IsLive"),
+                )
+            }
+        }
+        result.sortedBy { it.startAt }
+    }.onFailure { Log.w(TAG, "IBU недоступен", it) }.getOrNull()?.ifEmpty { null }
+
+    // ------------------------------------------------------- FIS Public API
+
+    private const val FIS_CALENDAR = "https://api.fis-ski.com/data-feeds/calendar?date="
+
+    /**
+     * Официальный Public API FIS отдаёт календарь ZIP-архивом CSV.
+     * Берём только лыжные гонки (`A_racecc.csv`) уровня Кубка мира (`Catcode == WC`)
+     * и только предстоящие старты — результаты не трогаем (ToS).
+     */
+    private fun fisCalendar(now: Long): List<SportEvent>? = runCatching {
+        val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = msk }.format(Date(now))
+        val bytes = httpBytes(
+            FIS_CALENDAR + date,
+            mapOf("User-Agent" to "Mozilla/5.0", "Accept" to "*/*"),
+        ) ?: return null
+        val csv = readZipEntry(bytes, "A_racecc.csv") ?: return null
+        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+            .apply { timeZone = TimeZone.getTimeZone("UTC") }
+        val result = ArrayList<SportEvent>()
+        for ((index, line) in csv.lineSequence().withIndex()) {
+            if (index == 0 || line.isBlank()) continue
+            val cells = line.split('	').map { it.replace("\u0000", "").trim() }
+            if (cells.size < 14) continue
+            if (!cells[5].equals("WC", ignoreCase = true)) continue
+            val start = fmt.parse(cells[10])?.time ?: continue
+            if (start < now - 24L * 60 * 60_000L) continue
+            result += SportEvent(
+                id = "fis-" + cells[0] + "-" + cells[2],
+                kind = SportKind.SKI,
+                league = "Кубок мира FIS",
+                title = cells[12].ifBlank { "Гонка" },
+                venue = cells[13],
+                // В календаре только дата (00:00 UTC) — сдвигаем на 10:00 МСК.
+                startAt = start + 7L * 60 * 60_000L,
+                timeKnown = false,
+            )
+        }
+        result.sortedBy { it.startAt }
+    }.onFailure { Log.w(TAG, "FIS недоступен", it) }.getOrNull()?.ifEmpty { null }
+
+    private fun readZipEntry(bytes: ByteArray, entryName: String): String? = runCatching {
+        ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                if (entry.name.equals(entryName, ignoreCase = true)) {
+                    return@use zip.readBytes().toString(Charsets.UTF_8)
+                }
+                entry = zip.nextEntry
+            }
+            null
+        }
+    }.getOrNull()
+
+    private fun httpBytes(url: String, headers: Map<String, String>): ByteArray? = runCatching {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 12_000
+            readTimeout = 20_000
+            requestMethod = "GET"
+            setRequestProperty("Accept-Encoding", "identity")
+            for ((k, v) in headers) setRequestProperty(k, v)
+        }
+        try {
+            if (connection.responseCode != 200) return@runCatching null
+            connection.inputStream.use { it.readBytes() }
+        } finally {
+            connection.disconnect()
+        }
+    }.getOrNull()
+
     // ------------------------------------------------------------ Flashscore
 
-    private fun flashscoreFootball(now: Long): List<SportEvent>? =
-        eventList(text(feedUrl(1)), SportKind.FOOTBALL, now, FS_LEAGUES)?.sortedBy { it.startAt }
+    private fun flashscoreFootball(now: Long, rplOnly: Boolean): List<SportEvent>? {
+        val leagues = if (rplOnly) FS_LEAGUES.filterKeys { it.startsWith("RUSSIA") } else FS_LEAGUES
+        return eventList(text(feedUrl(1)), SportKind.FOOTBALL, now, leagues)?.sortedBy { it.startAt }
+    }
 
     private fun feedUrl(sportId: Int): URL = URL(BASE + "f_${sportId}_0_3_en_1")
 
@@ -395,6 +625,7 @@ object SportsProvider {
                     .put("s", event.startAt)
                     .put("live", event.live)
                     .put("sc", event.score ?: "")
+                    .put("tk", event.timeKnown)
             )
         }
         return array.toString()
@@ -415,6 +646,7 @@ object SportsProvider {
                 startAt = item.optLong("s"),
                 live = item.optBoolean("live"),
                 score = item.optString("sc").ifBlank { null },
+                timeKnown = item.optBoolean("tk", true),
             )
         }
         return result

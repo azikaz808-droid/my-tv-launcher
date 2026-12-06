@@ -265,7 +265,7 @@ private fun HomeContent(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 40.dp, vertical = 18.dp),
+                .padding(horizontal = 28.dp, vertical = 12.dp),
         ) {
             Row(verticalAlignment = Alignment.Top) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -307,7 +307,7 @@ private fun HomeContent(
                 Spacer(Modifier.width(12.dp))
                 SquareChip(LauncherIcons.Gear, tint = palette.textPrimary) { showSettings = true }
                 Spacer(Modifier.width(12.dp))
-                SquareChip(LauncherIcons.Power, tint = palette.down, circle = true) {
+                SquareChip(LauncherIcons.Power, tint = palette.down) {
                     if (ShellActions.powerOff()) {
                         onToast("Выключаю приставку…")
                     } else {
@@ -315,7 +315,7 @@ private fun HomeContent(
                     }
                 }
                 Spacer(Modifier.width(12.dp))
-                SquareChip(LauncherIcons.Reboot, tint = palette.accent, circle = true) {
+                SquareChip(LauncherIcons.Reboot, tint = palette.accent) {
                     if (ShellActions.reboot()) {
                         onToast("Перезагружаю…")
                     } else {
