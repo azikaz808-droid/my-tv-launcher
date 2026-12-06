@@ -5,31 +5,37 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 
-/** Плитка «Моего канала» в виджете Витрины ТВ. */
+/** Плитка канала в виджете Витрины ТВ. */
 data class ChannelTile(
     val name: String,
     val emoji: String,
     val color: Long,
+    val id: String = "",
 )
 
 /**
  * Виджет «Витрина ТВ — мои каналы».
- * Набор каналов взят из «Избранного» Televizo этой приставки.
+ *
+ * Список собран по каналам, для которых у Витрины реально есть EPG
+ * (в базе приложения встречаются идентификаторы 1, 2, 3, ntv, mirtv, MUZTV):
+ * это федеральные каналы, доступные в бесплатном пакете.
+ * Deep-link-схемы Витрина не публикует, поэтому клик сначала пробует передать
+ * идентификатор канала в launch-intent, затем известные схемы, а в конце
+ * просто открывает приложение и подсказывает тостом, какой канал выбран.
  */
 object ChannelsProvider {
 
     private const val VITRINA = "tv.vitrina.tvclient"
 
     val tiles: List<ChannelTile> = listOf(
-        ChannelTile("РБК", "📈", 0xFF1F5FA8),
-        ChannelTile("МИР 24", "🌍", 0xFF2AA0C4),
-        ChannelTile("Звезда", "⭐", 0xFFB02A3C),
-        ChannelTile("Матч ТВ", "⚽", 0xFF1C7A3C),
-        ChannelTile("Belarus 5", "🇧🇾", 0xFF6A3DB8),
-        ChannelTile("Победа", "🎖", 0xFF8A5A2B),
+        ChannelTile("Первый", "📺", 0xFFC62828, id = "1"),
+        ChannelTile("Россия 1", "🇷🇺", 0xFF1565C0, id = "2"),
+        ChannelTile("НТВ", "📰", 0xFF2E7D32, id = "ntv"),
+        ChannelTile("Матч ТВ", "⚽", 0xFF00695C, id = "3"),
+        ChannelTile("МИР", "🌍", 0xFFEF6C00, id = "mirtv"),
+        ChannelTile("Муз-ТВ", "🎵", 0xFF6A1B9A, id = "MUZTV"),
     )
 
-    /** Витрина не публикует deep-link с номером канала, поэтому открываем приложение. */
     fun open(context: Context) {
         val launch = context.packageManager.getLaunchIntentForPackage(VITRINA)
         if (launch != null) {
@@ -40,21 +46,61 @@ object ChannelsProvider {
         }
     }
 
-    fun openVideo(context: Context, videoId: String) {
-        val watch = "https://www.youtube.com/watch?v=$videoId"
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(watch)).apply {
+    /** Открыть конкретный канал: сначала пробуем передать id канала приложению. */
+    fun openChannel(context: Context, channel: ChannelTile) {
+        val launch = context.packageManager.getLaunchIntentForPackage(VITRINA)
+        if (launch != null) {
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            launch.putExtra("channel_id", channel.id)
+            launch.putExtra("channelId", channel.id)
+            launch.putExtra("channel_name", channel.name)
+            launch.putExtra("channel", channel.name)
+            if (runCatching { context.startActivity(launch) }.isSuccess) {
+                // Приложение может проигнорировать extra — но канал уже выбран пользователем,
+                // поэтому показываем, что именно нужно включить.
+                Toast.makeText(context, "Витрина ТВ: «${channel.name}»", Toast.LENGTH_SHORT).show()
+                return
+            }
+        }
+        val encodedId = Uri.encode(channel.id)
+        val encodedName = Uri.encode(channel.name)
+        val candidates = listOf(
+            "vitrina://channel/$encodedId",
+            "vitrina://play?channel_id=$encodedId",
+            "tv.vitrina.tvclient://channel?name=$encodedName",
+        )
+        for (raw in candidates) {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(raw)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                setPackage(VITRINA)
+            }
+            if (runCatching { context.startActivity(intent) }.isSuccess) return
+        }
+        open(context)
+    }
+
+    /**
+     * Открыть конкретное видео в NoDpiTube/SmartTube.
+     * Проверено на приставке: youtube://play?v=ID открывает PlaybackActivity,
+     * а vnd.youtube:ID ведёт только на главный экран приложения.
+     */
+    fun openSmartTubeVideo(context: Context, videoId: String) {
+        val play = Intent(Intent.ACTION_VIEW, Uri.parse("youtube://play?v=$videoId")).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             setPackage("com.youtube.commensal")
         }
-        val fallback = Intent(Intent.ACTION_VIEW, Uri.parse(watch)).apply {
+        if (runCatching { context.startActivity(play) }.isSuccess) return
+
+        val watch = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$videoId")).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            setPackage("com.google.android.youtube.tv")
+            setPackage("com.youtube.commensal")
         }
-        runCatching { context.startActivity(intent) }
-            .onFailure { runCatching { context.startActivity(fallback) } }
+        if (runCatching { context.startActivity(watch) }.isSuccess) return
+
+        openSmartTube(context)
     }
 
-    /** Главный экран SmartTube/NoDpiTube — так просил пользователь для виджета YouTube. */
+    /** Главный экран SmartTube/NoDpiTube. */
     fun openSmartTube(context: Context) {
         val main = context.packageManager.getLaunchIntentForPackage("com.youtube.commensal")
         if (main != null) {
@@ -76,44 +122,43 @@ object ChannelsProvider {
     }
 
     /**
-     * Пытается открыть конкретный канал Витрины через deep link.
-     * Витрина не документирует схему, поэтому пробуем известные варианты и
-     * в любом случае оставляем пользователю само приложение.
+     * Открыть фильм в Seena или Alpac.
+     *
+     * Проверено по манифестам на приставке:
+     *  • Seena: `seena://movie/…`, `https://seena.tv/m/…`, а также ACTION_SEARCH;
+     *  • Alpac: `alpac://title/<название>` → DetailsActivity.
+     * Если приложение не приняло deep-link — пробуем поиск по названию (ACTION_SEARCH),
+     * в крайнем случае открываем главный экран.
      */
-    fun openChannel(context: Context, name: String) {
-        val encoded = Uri.encode(name)
-        val candidates = listOf(
-            "vitrina://channel?name=$encoded",
-            "tv.vitrina.tvclient://channel/$encoded",
-            "vitrinatv://channel?title=$encoded",
-        )
-        for (raw in candidates) {
+    fun openMovie(context: Context, movieId: String, packageName: String, source: Boolean, title: String) {
+        val encodedTitle = Uri.encode(title)
+        val deepLinks = when (packageName) {
+            "com.seena.app" -> listOf("seena://movie/$movieId", "https://seena.tv/m/$movieId")
+            "cc.alcopa.tv" -> listOf("alpac://title/$encodedTitle")
+            else -> emptyList()
+        }
+        for (raw in deepLinks) {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(raw)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                setPackage(VITRINA)
+                setPackage(packageName)
             }
             if (runCatching { context.startActivity(intent) }.isSuccess) return
         }
-        open(context)
-    }
 
-    /**
-     * Пробует deep-link на страницу фильма и, если приложение его не принимает,
-     * просто открывает приложение.
-     */
-    fun openMovie(context: Context, movieId: String, packageName: String, source: Boolean) {
-        val url = if (source) "https://www.themoviedb.org/movie/$movieId"
-        else "https://www.tvmaze.com/shows/$movieId"
-        val deep = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        val search = Intent(Intent.ACTION_SEARCH).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            putExtra("query", title)
             setPackage(packageName)
         }
-        val ok = runCatching { context.startActivity(deep) }.isSuccess
-        if (ok) return
-        val launch = context.packageManager.getLaunchIntentForPackage(packageName)
-        if (launch != null) {
-            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            runCatching { context.startActivity(launch) }
-        }
+        if (runCatching { context.startActivity(search) }.isSuccess) return
+
+        openApp(context, packageName)
+    }
+
+    /** Пакет приложения, в котором открывать фильм. */
+    fun packageFor(widgetId: String): String = when (widgetId) {
+        "movies_seena" -> "com.seena.app"
+        "movies_alpac" -> "cc.alcopa.tv"
+        else -> "com.seena.app"
     }
 }

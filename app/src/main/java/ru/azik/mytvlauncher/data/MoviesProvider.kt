@@ -31,26 +31,35 @@ object MoviesProvider {
     private fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun cached(context: Context): List<MovieItem> {
-        val raw = prefs(context).getString(KEY_CACHE, null) ?: return emptyList()
-        return parseCache(raw)
-    }
-
-    fun isStale(context: Context): Boolean =
-        System.currentTimeMillis() - prefs(context).getLong(KEY_AT, 0L) > TTL_MS
-
-    fun fetch(context: Context, tmdbToken: String): List<MovieItem>? {
-        val items = if (tmdbToken.isNotBlank()) tmdbTrending(tmdbToken) ?: tvmazeFallback() else tvmazeFallback()
+    /**
+     * @param kind "new" — новинки проката (Seena), "top" — лучшие по рейтингу (Alpac).
+     */
+    fun fetch(context: Context, tmdbToken: String, kind: String = "new"): List<MovieItem>? {
+        val items = if (tmdbToken.isNotBlank()) {
+            tmdbMovies(tmdbToken, kind) ?: tvmazeFallback(kind)
+        } else {
+            tvmazeFallback(kind)
+        }
         if (items.isNullOrEmpty()) return null
         prefs(context).edit()
-            .putString(KEY_CACHE, serialize(items))
-            .putLong(KEY_AT, System.currentTimeMillis())
+            .putString("items_$kind", serialize(items))
+            .putLong("at_$kind", System.currentTimeMillis())
             .apply()
         return items
     }
 
-    private fun tmdbTrending(token: String): List<MovieItem>? = try {
-        val url = "https://api.themoviedb.org/3/trending/movie/week?language=ru-RU"
+    fun cached(context: Context, kind: String = "new"): List<MovieItem> {
+        val raw = prefs(context).getString("items_$kind", null) ?: return emptyList()
+        return parseCache(raw)
+    }
+
+    fun isStale(context: Context, kind: String = "new"): Boolean =
+        System.currentTimeMillis() - prefs(context).getLong("at_$kind", 0L) > TTL_MS
+
+    private fun tmdbMovies(token: String, kind: String): List<MovieItem>? = try {
+        val path = if (kind == "top") "movie/top_rated" else "movie/now_playing"
+        // region=RU: Seena показывает то, что реально идёт в прокате, а не мировой трейдинг.
+        val url = "https://api.themoviedb.org/3/$path?language=ru-RU&region=RU&page=1"
         val json = JSONObject(download(url, mapOf("Authorization" to "Bearer $token", "Accept" to "application/json")))
         val results = json.optJSONArray("results") ?: JSONArray()
         buildList {
@@ -75,11 +84,16 @@ object MoviesProvider {
         null
     }
 
-    private fun tvmazeFallback(): List<MovieItem>? = try {
-        val url = "https://api.tvmaze.com/shows?page=0"
+    /**
+     * Запасной источник без ключа: TVMaze.
+     * Для «топ» берём разные страницы и сортируем по рейтингу, для «новинок» — свежие премьеры.
+     */
+    private fun tvmazeFallback(kind: String): List<MovieItem>? = try {
+        val page = if (kind == "top") 1 else 0
+        val url = "https://api.tvmaze.com/shows?page=$page"
         val arr = JSONArray(download(url, emptyMap()))
-        buildList {
-            for (i in 0 until minOf(arr.length(), 12)) {
+        val list = buildList {
+            for (i in 0 until minOf(arr.length(), 40)) {
                 val o = arr.optJSONObject(i) ?: continue
                 val name = o.optString("name")
                 if (name.isBlank()) continue
@@ -95,6 +109,11 @@ object MoviesProvider {
                     )
                 )
             }
+        }
+        if (kind == "top") {
+            list.sortedByDescending { it.rating.toFloatOrNull() ?: 0f }.take(12)
+        } else {
+            list.sortedByDescending { it.subtitle }.take(12)
         }
     } catch (t: Throwable) {
         null

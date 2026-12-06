@@ -168,7 +168,8 @@ private fun HomeContent(
     var network by remember { mutableStateOf(NetworkStatus.read(context)) }
     var sports by remember { mutableStateOf(SportsProvider.cached(context)) }
     var videos by remember { mutableStateOf(YouTubeProvider.cached(context)) }
-    var movies by remember { mutableStateOf(MoviesProvider.cached(context)) }
+    var movies by remember { mutableStateOf(MoviesProvider.cached(context, "new")) }
+    var topMovies by remember { mutableStateOf(MoviesProvider.cached(context, "top")) }
     var now by remember { mutableStateOf(Date()) }
     var showAllApps by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -268,8 +269,10 @@ private fun HomeContent(
                 ?.let { videos = it }
         }
         if (prefs.has("movies_seena") || prefs.has("movies_alpac")) {
-            withContext(Dispatchers.IO) { MoviesProvider.fetch(context, prefs.tmdbToken) }
+            withContext(Dispatchers.IO) { MoviesProvider.fetch(context, prefs.tmdbToken, "new") }
                 ?.let { movies = it }
+            withContext(Dispatchers.IO) { MoviesProvider.fetch(context, prefs.tmdbToken, "top") }
+                ?.let { topMovies = it }
         }
     }
 
@@ -409,14 +412,14 @@ private fun HomeContent(
                                 "weather" -> WeatherWidget(weather, Modifier.fillMaxSize())
                                 "crypto" -> CryptoWidget(crypto, Modifier.fillMaxSize())
                                 "sport" -> SportsWidget(sports, Modifier.fillMaxSize())
-                                "youtube" -> YouTubeWidget(videos, Modifier.fillMaxSize()) {
-                                    ChannelsProvider.openSmartTube(context)
+                                "youtube" -> YouTubeWidget(videos, Modifier.fillMaxSize()) { video ->
+                                    ChannelsProvider.openSmartTubeVideo(context, video.id)
                                 }
                                 "movies_seena", "movies_alpac" -> MoviesWidget(
                                     title = MoviesProvider.titleFor(id),
                                     sourcePill = if (prefs.tmdbToken.isNotBlank()) "TMDB" else "TVMaze",
                                     dotColor = if (id == "movies_alpac") Color(0xFFFFB020) else Color(0xFFFF4D8D),
-                                    movies = if (id == "movies_alpac") movies.sortedByDescending { it.rating.toFloatOrNull() ?: 0f } else movies,
+                                    movies = if (id == "movies_alpac") topMovies else movies,
                                     modifier = Modifier.fillMaxSize(),
                                 ) { movie ->
                                     ChannelsProvider.openMovie(
@@ -424,12 +427,13 @@ private fun HomeContent(
                                         movieId = movie.id,
                                         packageName = MoviesProvider.packageFor(id),
                                         source = prefs.tmdbToken.isNotBlank(),
+                                        title = movie.title,
                                     )
                                 }
                                 "channels" -> ChannelsWidget(
                                     channels = ChannelsProvider.tiles,
                                     modifier = Modifier.fillMaxSize(),
-                                ) { channel -> ChannelsProvider.openChannel(context, channel.name) }
+                                ) { channel -> ChannelsProvider.openChannel(context, channel) }
                             }
                         }
                     }
@@ -478,6 +482,8 @@ private fun HomeContent(
                         vector = LauncherIcons.Cast,
                         installed = true,
                         showLabel = false,
+                        backgroundAlpha = prefs.iconOpacity.coerceIn(0.10f, 1f),
+                        iconAlpha = prefs.iconOpacity.coerceIn(0.10f, 1f),
                         onClick = {
                             val intent = context.packageManager
                                 .getLaunchIntentForPackage(AppRepository.MIRACAST)
@@ -498,6 +504,8 @@ private fun HomeContent(
                         vector = LauncherIcons.Grid,
                         installed = true,
                         showLabel = false,
+                        backgroundAlpha = prefs.iconOpacity.coerceIn(0.10f, 1f),
+                        iconAlpha = prefs.iconOpacity.coerceIn(0.10f, 1f),
                         onClick = { showAllApps = true },
                         modifier = Modifier.size(width = TileSize, height = TileSize),
                     )
@@ -615,14 +623,23 @@ private fun startVoice(
     onToast: (String) -> Unit,
     onResult: (String) -> Unit,
 ) {
-    if (!controller.isAvailable()) {
-        onToast("Служба распознавания речи недоступна")
+    if (!controller.isAvailable() || !controller.hasMicPermission()) {
+        VoiceSearchController.openSystemVoice(context)
+        onToast("Открываю системный голосовой поиск")
         return
     }
     controller.start(
         onPartial = {},
         onResult = onResult,
-        onFailed = { onToast(it) },
+        onFailed = { message ->
+            // SpeechRecognizer на этой прошивке капризен: после автоповтора ошибки
+            // отдаём пользователю родной поиск Google (katniss), он слышит лучше.
+            if (VoiceSearchController.openSystemVoice(context)) {
+                onToast("Открываю голосовой поиск Google")
+            } else {
+                onToast(message)
+            }
+        },
     )
 }
 

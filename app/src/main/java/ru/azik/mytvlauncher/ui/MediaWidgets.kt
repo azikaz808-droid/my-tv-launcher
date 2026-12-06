@@ -146,7 +146,7 @@ private fun BottomScrim(modifier: Modifier) {
 fun YouTubeWidget(
     videos: List<YtVideo>,
     modifier: Modifier = Modifier,
-    onClick: () -> Unit,
+    onVideo: (YtVideo) -> Unit,
 ) {
     val palette = LocalTvPalette.current
     val context = LocalContext.current
@@ -160,7 +160,7 @@ fun YouTubeWidget(
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    videos.take(4).forEach { video ->
+                    videos.take(3).forEach { video ->
                         val thumb = rememberThumb(context, "yt_${video.id}", video.thumbnail)
                         val interaction = remember { MutableInteractionSource() }
                         val focused by interaction.collectIsFocusedAsState()
@@ -168,7 +168,7 @@ fun YouTubeWidget(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(64.dp)
+                                .height(78.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(if (focused) palette.glassTop.copy(alpha = 0.30f) else Color.Transparent)
                                 .border(
@@ -176,14 +176,14 @@ fun YouTubeWidget(
                                     color = if (focused) palette.focus else Color.Transparent,
                                     shape = RoundedCornerShape(14.dp),
                                 )
-                                .clickable(interactionSource = interaction, indication = null) { onClick() }
+                                .clickable(interactionSource = interaction, indication = null) { onVideo(video) }
                                 .focusable(interactionSource = interaction)
                                 .padding(horizontal = 6.dp),
                         ) {
                             Box(
                                 Modifier
-                                    .height(48.dp)
-                                    .width(86.dp)
+                                    .height(58.dp)
+                                    .width(104.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(palette.cardTop),
                             ) {
