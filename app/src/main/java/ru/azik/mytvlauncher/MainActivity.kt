@@ -135,10 +135,17 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        // Диагностика: какой код присылает физическая кнопка на этом пульте.
+        // Видно в `adb logcat -s KeyDiag`.
+        android.util.Log.i(
+            "KeyDiag",
+            "key=${event.keyCode} scan=${event.scanCode} action=${event.action} repeat=${event.repeatCount}",
+        )
         val code = event.keyCode
         val voiceKey = code == android.view.KeyEvent.KEYCODE_SEARCH ||
             code == android.view.KeyEvent.KEYCODE_ASSIST ||
-            code == android.view.KeyEvent.KEYCODE_VOICE_ASSIST
+            code == android.view.KeyEvent.KEYCODE_VOICE_ASSIST ||
+            code == android.view.KeyEvent.KEYCODE_HEADSETHOOK
         if (voiceKey) {
             when (event.action) {
                 android.view.KeyEvent.ACTION_DOWN -> {

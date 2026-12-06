@@ -48,6 +48,7 @@ class VoiceSearchController(private val context: Context) {
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private var focusRequest: AudioFocusRequest? = null
     private var hasAudioFocus = false
+    private var previousAudioMode = AudioManager.MODE_NORMAL
 
     private var onPartialCb: ((String) -> Unit)? = null
     private var onResultCb: ((String) -> Unit)? = null
@@ -170,8 +171,14 @@ class VoiceSearchController(private val context: Context) {
     private fun requestAudioFocus() {
         val am = audioManager ?: return
         if (hasAudioFocus) return
+        // Переводим звук в режим связи: ТВ-прошивки только в нём отдают вход
+        // микрофона пульта приложению, а не системному ассистенту.
+        runCatching {
+            previousAudioMode = am.mode
+            am.mode = AudioManager.MODE_IN_COMMUNICATION
+        }
         hasAudioFocus = if (Build.VERSION.SDK_INT >= 26) {
-            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_ASSISTANT)
@@ -187,7 +194,7 @@ class VoiceSearchController(private val context: Context) {
             am.requestAudioFocus(
                 null,
                 AudioManager.STREAM_VOICE_CALL,
-                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE,
             ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         }
     }
@@ -205,6 +212,7 @@ class VoiceSearchController(private val context: Context) {
         }
         focusRequest = null
         hasAudioFocus = false
+        runCatching { audioManager?.mode = previousAudioMode }
     }
 
     /**
