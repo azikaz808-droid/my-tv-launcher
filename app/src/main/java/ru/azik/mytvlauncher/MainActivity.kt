@@ -16,6 +16,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import ru.azik.mytvlauncher.data.AppEntry
+import ru.azik.mytvlauncher.data.ShellActions
 import ru.azik.mytvlauncher.remote.RemoteInputService
 import ru.azik.mytvlauncher.ui.HomeScreen
 import ru.azik.mytvlauncher.ui.theme.MyTvLauncherTheme
@@ -44,6 +45,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (intent?.getBooleanExtra(EXTRA_VOICE_ASSIST, false) == true) voiceTrigger = 1
+        ensureAccessibilityService()
 
         // Чтение локальных подборок Android TV (Watch Next) от Seena/Alpac:
         // без READ_TV_LISTINGS TvProvider не отдаёт постеры и intent-ссылки.
@@ -225,6 +227,40 @@ class MainActivity : ComponentActivity() {
 
     private fun toast(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
+    /**
+     * Само-починка службы доступности.
+     *
+     * Android снимает флажок службы при каждом обновлении APK — и кнопка микрофона
+     * на пульте молча перестаёт работать (инцидент 2.6.13). Приставка рутованная,
+     * поэтому включаем службу обратно сами, без участия пользователя.
+     */
+    private fun ensureAccessibilityService() {
+        val service = "$packageName/${RemoteInputService::class.java.name}"
+        val enabled = runCatching {
+            Settings.Secure.getInt(contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1
+        }.getOrDefault(false)
+        val current = runCatching {
+            Settings.Secure.getString(
+                contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            ).orEmpty()
+        }.getOrDefault("")
+        if (enabled && current.contains(service)) return
+
+        Thread({
+            val putService = ShellActions.runRoot(
+                "settings", "put", "secure", "enabled_accessibility_services", service,
+            )
+            val putEnabled = ShellActions.runRoot(
+                "settings", "put", "secure", "accessibility_enabled", "1",
+            )
+            android.util.Log.i(
+                "AccessibilityFix",
+                "service=$service wasEnabled=$enabled fixed=${putService && putEnabled}",
+            )
+        }, "a11y-self-heal").start()
     }
 
     companion object {

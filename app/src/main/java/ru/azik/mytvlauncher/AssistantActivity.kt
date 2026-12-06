@@ -29,16 +29,21 @@ class AssistantActivity : Activity() {
             Log.i("AssistantActivity", "audio focus released before launcher start, mode=${am.mode}")
         }
 
-        startActivity(
-            Intent(this, MainActivity::class.java).apply {
-                addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP
-                )
-                putExtra(MainActivity.EXTRA_VOICE_ASSIST, true)
-            }
-        )
+        val launched = runCatching {
+            startActivity(
+                Intent(this, MainActivity::class.java).apply {
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    )
+                    putExtra(MainActivity.EXTRA_VOICE_ASSIST, true)
+                }
+            )
+        }
+        if (launched.isFailure) {
+            Log.e("AssistantActivity", "startActivity failed: ${launched.exceptionOrNull()?.message}")
+        }
         finish()
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
