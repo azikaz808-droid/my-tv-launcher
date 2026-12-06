@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import ru.azik.mytvlauncher.ui.theme.LocalTvPalette
 
 val GlassTop = Color(0x33FFFFFF)
 val GlassBottom = Color(0x0DFFFFFF)
@@ -74,23 +75,49 @@ val AccentBlue = Color(0xFF7FB2FF)
 val TextPrimary = Color(0xFFF2F6FF)
 val TextSecondary = Color(0x99D7E1F5)
 
+/** Круглые Liquid Glass кнопки (перезагрузка/питание): одинаковый радиус по X и Y. */
+@Composable
+fun GlassCircle(
+    modifier: Modifier = Modifier,
+    focused: Boolean = false,
+    tint: Color? = null,
+    borderColor: Color? = null,
+    content: @Composable () -> Unit,
+) {
+    val palette = LocalTvPalette.current
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(Brush.verticalGradient(listOf(palette.glassTop, palette.glassBottom)))
+            .background(tint ?: palette.glassTint)
+            .border(
+                width = if (focused) 2.dp else 1.dp,
+                color = borderColor ?: if (focused) palette.focus.copy(alpha = 0.85f) else palette.glassBorder,
+                shape = CircleShape,
+            ),
+    ) {
+        content()
+    }
+}
+
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
     focused: Boolean = false,
-    tint: Color = GlassTint,
+    tint: Color? = null,
     content: @Composable () -> Unit,
 ) {
+    val palette = LocalTvPalette.current
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(26.dp))
             .background(
-                Brush.verticalGradient(listOf(GlassTop, GlassBottom))
+                Brush.verticalGradient(listOf(palette.glassTop, palette.glassBottom))
             )
-            .background(tint)
+            .background(tint ?: palette.glassTint)
             .border(
                 width = if (focused) 2.dp else 1.dp,
-                color = if (focused) GlassBorderFocused else GlassBorder,
+                color = if (focused) palette.focus.copy(alpha = 0.85f) else palette.glassBorder,
                 shape = RoundedCornerShape(26.dp),
             ),
     ) {
@@ -108,13 +135,14 @@ fun FocusPill(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val palette = LocalTvPalette.current
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
-            .background(if (focused) Color(0x4D7FB2FF) else Color(0x14FFFFFF))
+            .background(if (focused) palette.accent.copy(alpha = 0.30f) else palette.glassTop.copy(alpha = 0.14f))
             .border(
                 width = if (focused) 2.dp else 1.dp,
-                color = if (focused) Color(0xE6FFFFFF) else Color(0x26FFFFFF),
+                color = if (focused) palette.focus.copy(alpha = 0.9f) else palette.glassBorder,
                 shape = RoundedCornerShape(18.dp),
             )
             .clickable(
@@ -149,6 +177,7 @@ fun AppTile(
     onLongClick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val palette = LocalTvPalette.current
     val roundIcon = remember(packageName) { packageName?.let { loadRoundIcon(context, it) } }
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -214,10 +243,10 @@ fun AppTile(
             modifier = Modifier
                 .size(iconSize)
                 .clip(CircleShape)
-                .background(roundIcon?.background ?: Color(0xFF141A24))
+                .background(roundIcon?.background ?: palette.cardBottom)
                 .border(
                     width = if (focused) 3.dp else 1.dp,
-                    color = if (focused) Color(0xFFFFFFFF) else Color(0x26FFFFFF),
+                    color = if (focused) palette.focus else palette.cardBorder,
                     shape = CircleShape,
                 ),
             contentAlignment = Alignment.Center,
@@ -233,13 +262,13 @@ fun AppTile(
                 vector != null -> Icon(
                     imageVector = vector,
                     contentDescription = title,
-                    tint = TextPrimary,
+                    tint = palette.textPrimary,
                     modifier = Modifier.fillMaxSize(0.46f),
                 )
 
                 else -> Text(
                     text = title.take(1),
-                    color = TextPrimary,
+                    color = palette.textPrimary,
                     fontSize = if (compact) 30.sp else 40.sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -256,7 +285,7 @@ fun AppTile(
             Spacer(Modifier.height(8.dp))
             Text(
                 text = title,
-                color = if (focused) TextPrimary else Color(0xCCD7E1F5),
+                color = if (focused) palette.textPrimary else palette.textSecondary.copy(alpha = 0.85f),
                 fontSize = labelSize,
                 fontWeight = if (labelBold) FontWeight.Bold else if (focused) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,

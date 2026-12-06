@@ -26,6 +26,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -42,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import ru.azik.mytvlauncher.data.CoinQuote
 import ru.azik.mytvlauncher.data.CryptoProvider
 import ru.azik.mytvlauncher.data.CryptoSnapshot
+import ru.azik.mytvlauncher.ui.theme.LocalTvPalette
 import kotlin.math.abs
 
 private val CardTop = Color(0xF2131821)
@@ -58,10 +61,18 @@ fun CryptoWidget(
     modifier: Modifier = Modifier,
     opacity: Float = 1f,
 ) {
+    val palette = LocalTvPalette.current
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(26.dp))
-            .background(Brush.verticalGradient(listOf(CardTop, CardBottom)))
+            .background(Brush.verticalGradient(listOf(palette.cardTop, palette.cardBottom)))
+            .drawBehind {
+                drawRoundRect(
+                    color = palette.cardBorder,
+                    cornerRadius = CornerRadius(26.dp.toPx()),
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+            }
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         Column(Modifier.fillMaxSize()) {
@@ -70,23 +81,23 @@ fun CryptoWidget(
                     Modifier
                         .size(9.dp)
                         .clip(CircleShape)
-                        .background(Up)
+                        .background(palette.up)
                 )
                 Spacer(Modifier.width(9.dp))
                 Text(
                     text = "Крипта",
-                    color = Color(0xFFF2F6FF),
+                    color = palette.textPrimary,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
                     text = "CoinGecko",
-                    color = Color(0x99D7E1F5),
+                    color = palette.textSecondary,
                     fontSize = 10.sp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(Color(0x14FFFFFF))
+                        .background(palette.glassTop.copy(alpha = 0.14f))
                         .padding(horizontal = 10.dp, vertical = 5.dp),
                 )
             }
@@ -94,7 +105,7 @@ fun CryptoWidget(
 
             if (snapshot == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Нет данных — проверьте сеть", color = Color(0x99D7E1F5), fontSize = 14.sp)
+                    Text("Нет данных — проверьте сеть", color = palette.textSecondary, fontSize = 14.sp)
                 }
             } else {
                 val bySymbol = snapshot.quotes.associateBy { it.symbol }
@@ -112,7 +123,7 @@ fun CryptoWidget(
                             Modifier
                                 .fillMaxWidth()
                                 .height(1.dp)
-                                .background(Color(0x0DFFFFFF))
+                                .background(palette.cardBorder.copy(alpha = 0.4f))
                         )
                     }
                 }
@@ -123,6 +134,7 @@ fun CryptoWidget(
 
 @Composable
 private fun RatioRow(snapshot: CryptoSnapshot) {
+    val palette = LocalTvPalette.current
     val spark = snapshot.vthoPerVetSpark
     val change = changeOf(spark)
     Row(
@@ -133,7 +145,7 @@ private fun RatioRow(snapshot: CryptoSnapshot) {
         Spacer(Modifier.width(8.dp))
         Text(
             text = "VTHO/VET",
-            color = Color(0xFFF2F6FF),
+            color = palette.textPrimary,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.width(84.dp),
@@ -144,7 +156,7 @@ private fun RatioRow(snapshot: CryptoSnapshot) {
         Spacer(Modifier.width(8.dp))
         Text(
             text = CryptoProvider.formatRatio(snapshot.vthoPerVet),
-            color = Color(0xFFF2F6FF),
+            color = palette.textPrimary,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier.width(84.dp),
@@ -155,7 +167,7 @@ private fun RatioRow(snapshot: CryptoSnapshot) {
         Spacer(Modifier.width(6.dp))
         Text(
             text = signed(change),
-            color = if (change >= 0) Up else Down,
+            color = if (change >= 0) palette.up else palette.down,
             fontSize = 11.sp,
             modifier = Modifier.width(46.dp),
             maxLines = 1,
@@ -167,6 +179,7 @@ private fun RatioRow(snapshot: CryptoSnapshot) {
 
 @Composable
 private fun CoinRow(quote: CoinQuote) {
+    val palette = LocalTvPalette.current
     Row(
         modifier = Modifier.fillMaxWidth().height(29.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -175,7 +188,7 @@ private fun CoinRow(quote: CoinQuote) {
         Spacer(Modifier.width(8.dp))
         Text(
             text = CryptoProvider.displayName(quote.symbol),
-            color = Color(0xFFF2F6FF),
+            color = palette.textPrimary,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.width(84.dp),
@@ -186,7 +199,7 @@ private fun CoinRow(quote: CoinQuote) {
         Spacer(Modifier.width(8.dp))
         Text(
             text = CryptoProvider.formatPrice(quote.usd),
-            color = Color(0xFFF2F6FF),
+            color = palette.textPrimary,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier.width(84.dp),
@@ -197,7 +210,7 @@ private fun CoinRow(quote: CoinQuote) {
         Spacer(Modifier.width(6.dp))
         Text(
             text = signed(quote.change24),
-            color = if (quote.change24 >= 0) Up else Down,
+            color = if (quote.change24 >= 0) palette.up else palette.down,
             fontSize = 11.sp,
             modifier = Modifier.width(46.dp),
             maxLines = 1,

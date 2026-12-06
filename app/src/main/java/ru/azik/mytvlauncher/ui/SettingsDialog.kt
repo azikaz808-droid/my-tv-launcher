@@ -34,6 +34,8 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import ru.azik.mytvlauncher.data.AppEntry
+import ru.azik.mytvlauncher.ui.theme.LocalTvPalette
+import ru.azik.mytvlauncher.ui.theme.TvThemes
 
 @Composable
 fun SettingsDialog(
@@ -53,6 +55,7 @@ fun SettingsDialog(
     onToast: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val palette = LocalTvPalette.current
     var showTileEditor by remember { mutableStateOf(false) }
     val firstFocus = remember { FocusRequester() }
 
@@ -62,7 +65,7 @@ fun SettingsDialog(
     ) {
         GlassSurface(
             focused = true,
-            tint = Color(0xF20A1220),
+            tint = palette.cardTop.copy(alpha = 0.96f),
             modifier = Modifier
                 .fillMaxWidth(0.74f)
                 .clip(RoundedCornerShape(28.dp)),
@@ -70,12 +73,36 @@ fun SettingsDialog(
             Column(modifier = Modifier.padding(28.dp)) {
                 Text(
                     text = "Настройки лаунчера",
-                    color = Color(0xFFF2F5FA),
+                    color = palette.textPrimary,
                     fontSize = 26.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.height(16.dp))
 
+                SectionTitle("Тема оформления")
+                TvThemes.chunked(3).forEach { rowThemes ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    ) {
+                        for (theme in rowThemes) {
+                            val selected = prefs.theme == theme.id
+                            FocusPill(
+                                onClick = { onPrefsChange(prefs.copy(theme = theme.id)) },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(
+                                    text = if (selected) "✓ ${theme.title}" else theme.title,
+                                    color = if (selected) palette.focus else palette.textPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
                 SectionTitle("Виджеты")
                 ToggleRow(
                     title = "Часы",
@@ -102,7 +129,7 @@ fun SettingsDialog(
                 Spacer(Modifier.height(10.dp))
                 Text(
                     text = "Прозрачность виджетов",
-                    color = Color(0xFFE9EEF7),
+                    color = palette.textPrimary,
                     fontSize = 16.sp,
                 )
                 Row(
@@ -111,16 +138,16 @@ fun SettingsDialog(
                     modifier = Modifier.padding(top = 8.dp),
                 ) {
                     FocusPill(onClick = { onPrefsChange(prefs.copy(widgetOpacity = (prefs.widgetOpacity - 0.05f).coerceIn(0.35f, 1f))) }) {
-                        Text("−", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text("−", color = palette.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     }
                     Text(
                         text = "${(prefs.widgetOpacity * 100).roundToInt()}%",
-                        color = Color(0xFFF2F6FF),
+                        color = palette.textPrimary,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     FocusPill(onClick = { onPrefsChange(prefs.copy(widgetOpacity = (prefs.widgetOpacity + 0.05f).coerceIn(0.35f, 1f))) }) {
-                        Text("+", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text("+", color = palette.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -130,20 +157,20 @@ fun SettingsDialog(
                     onClick = { showTileEditor = true },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Редактировать плитки", color = Color(0xFFE9EEF7), fontSize = 16.sp)
+                    Text("Редактировать плитки", color = palette.textPrimary, fontSize = 16.sp)
                 }
 
                 Spacer(Modifier.height(14.dp))
                 SectionTitle("Пульт с телефона")
                 Text(
                     text = remoteUrl ?: "Сервер не запущен",
-                    color = if (remoteUrl != null) Color(0xFF7FB2FF) else Color(0xFFFF8A80),
+                    color = if (remoteUrl != null) palette.accent else palette.down,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Medium,
                 )
                 Text(
                     text = "Откройте этот адрес в браузере телефона (та же Wi-Fi сеть).",
-                    color = Color(0x99D7E1F5),
+                    color = palette.textSecondary,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(top = 4.dp),
                 )
@@ -161,7 +188,7 @@ fun SettingsDialog(
                 ) {
                     Text(
                         text = "Включить курсор пульта (Спец. возможности)",
-                        color = Color(0xFFE9EEF7),
+                        color = palette.textPrimary,
                         fontSize = 15.sp,
                     )
                 }
@@ -207,9 +234,10 @@ fun SettingsDialog(
 
 @Composable
 private fun SectionTitle(text: String) {
+    val palette = LocalTvPalette.current
     Text(
         text = text,
-        color = Color(0x99D7E1F5),
+        color = palette.textSecondary,
         fontSize = 14.sp,
         modifier = Modifier.padding(bottom = 6.dp),
     )
@@ -222,13 +250,14 @@ private fun ToggleRow(
     onChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = LocalTvPalette.current
     FocusPill(
         onClick = { onChange(!checked) },
         modifier = modifier.fillMaxWidth(),
     ) {
         Text(
             text = title,
-            color = Color(0xFFE9EEF7),
+            color = palette.textPrimary,
             fontSize = 17.sp,
             modifier = Modifier.weight(1f),
         )
@@ -236,10 +265,10 @@ private fun ToggleRow(
             checked = checked,
             onCheckedChange = null,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color(0xFF0B1220),
-                checkedTrackColor = Color(0xFF7FB2FF),
-                uncheckedThumbColor = Color(0xFF8090A8),
-                uncheckedTrackColor = Color(0x33FFFFFF),
+                checkedThumbColor = palette.cardBottom,
+                checkedTrackColor = palette.accent,
+                uncheckedThumbColor = palette.textSecondary,
+                uncheckedTrackColor = palette.glassTop.copy(alpha = 0.25f),
             ),
         )
     }
@@ -247,7 +276,8 @@ private fun ToggleRow(
 
 @Composable
 private fun CompactPill(title: String, onClick: () -> Unit) {
+    val palette = LocalTvPalette.current
     FocusPill(onClick = onClick) {
-        Text(title, color = Color(0xFFE9EEF7), fontSize = 15.sp)
+        Text(title, color = palette.textPrimary, fontSize = 15.sp)
     }
 }

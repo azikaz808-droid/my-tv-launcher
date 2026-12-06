@@ -26,17 +26,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.azik.mytvlauncher.data.DayForecast
 import ru.azik.mytvlauncher.data.WeatherInfo
+import ru.azik.mytvlauncher.ui.theme.LocalTvPalette
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
@@ -102,11 +105,19 @@ fun WeatherWidget(
     val kind = kindOf(info?.code)
     val scene = PALETTES[kind] ?: PALETTES.getValue(WeatherKind.CLOUDS)
     val days = info?.days.orEmpty().take(7)
+    val palette = LocalTvPalette.current
 
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(26.dp))
-            .background(Color(0xFF10151F))
+            .background(palette.cardBottom)
+            .drawBehind {
+                drawRoundRect(
+                    color = palette.cardBorder,
+                    cornerRadius = CornerRadius(26.dp.toPx()),
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+            }
     ) {
         WeatherScene(kind, scene, opacity)
         Column(
@@ -130,7 +141,7 @@ fun WeatherWidget(
                     fontSize = 12.sp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(Color(0x33FFFFFF))
+                        .background(palette.glassTint.copy(alpha = 0.55f))
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
             }
@@ -179,7 +190,7 @@ fun WeatherWidget(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xCC0C121B))
+                    .background(palette.glassTint.copy(alpha = 0.62f))
                     .padding(horizontal = 2.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
@@ -194,17 +205,18 @@ fun WeatherWidget(
 
 @Composable
 private fun DayColumn(day: DayForecast, highlight: Boolean) {
+    val palette = LocalTvPalette.current
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(49.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(if (highlight) Color(0x33FFFFFF) else Color.Transparent)
+            .background(if (highlight) palette.glassTop.copy(alpha = 0.2f) else Color.Transparent)
             .padding(vertical = 6.dp)
     ) {
         Text(
             text = if (highlight) "сегодня" else day.label,
-            color = if (highlight) Color(0xFFFFE08A) else Color(0xCCEAF2FA),
+            color = if (highlight) palette.accentAlt else Color(0xCCEAF2FA),
             fontSize = 10.sp,
         )
         Text(text = day.symbol, fontSize = 18.sp)

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -64,6 +65,10 @@ import ru.azik.mytvlauncher.data.TilePrefs
 import ru.azik.mytvlauncher.data.WallpaperProvider
 import ru.azik.mytvlauncher.data.WeatherInfo
 import ru.azik.mytvlauncher.data.WeatherProvider
+import ru.azik.mytvlauncher.ui.theme.LocalTvPalette
+import ru.azik.mytvlauncher.ui.theme.MyTvLauncherTheme
+import ru.azik.mytvlauncher.ui.theme.TvPalette
+import ru.azik.mytvlauncher.ui.theme.paletteById
 import ru.azik.mytvlauncher.voice.SearchDispatcher
 import ru.azik.mytvlauncher.voice.VoiceSearchController
 import java.text.SimpleDateFormat
@@ -76,6 +81,7 @@ data class LauncherPrefs(
     val showCrypto: Boolean = true,
     val showSport: Boolean = true,
     val widgetOpacity: Float = 1f,
+    val theme: String = "dark-blue",
 )
 
 /** Высота виджетного ряда: три симметричных виджета. */
@@ -93,6 +99,30 @@ fun HomeScreen(
     onOpenWifi: () -> Unit,
 ) {
     val context = LocalContext.current
+    var themeId by remember { mutableStateOf(readPrefs(context).theme) }
+    MyTvLauncherTheme(paletteById(themeId)) {
+        HomeContent(
+            remoteUrl = remoteUrl,
+            onOpenApp = onOpenApp,
+            onLaunchIntent = onLaunchIntent,
+            onToast = onToast,
+            onOpenWifi = onOpenWifi,
+            onThemeChange = { themeId = it },
+        )
+    }
+}
+
+@Composable
+private fun HomeContent(
+    remoteUrl: String?,
+    onOpenApp: (AppEntry) -> Unit,
+    onLaunchIntent: (Intent) -> Unit,
+    onToast: (String) -> Unit,
+    onOpenWifi: () -> Unit,
+    onThemeChange: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val palette = LocalTvPalette.current
     val repository = remember { AppRepository(context) }
 
     var prefs by remember { mutableStateOf(readPrefs(context)) }
@@ -230,7 +260,7 @@ fun HomeScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        WallpaperLayer(wallpaper)
+        WallpaperLayer(wallpaper, palette)
 
         Column(
             modifier = Modifier
@@ -242,13 +272,13 @@ fun HomeScreen(
                     if (prefs.showClock) {
                         Text(
                             text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(now),
-                            color = TextPrimary,
+                            color = palette.textPrimary,
                             fontSize = 90.sp,
                             fontWeight = FontWeight.Light,
                         )
                         Text(
                             text = SimpleDateFormat("EEEE, d MMMM", Locale("ru")).format(now),
-                            color = TextSecondary,
+                            color = palette.textSecondary,
                             fontSize = 18.sp,
                         )
                     }
@@ -272,12 +302,12 @@ fun HomeScreen(
                 Spacer(Modifier.width(12.dp))
                 SquareChip(
                     icon = if (network.kind == NetworkKind.ETHERNET) LauncherIcons.Cable else LauncherIcons.Wifi,
-                    tint = if (network.kind == NetworkKind.ETHERNET) Color(0xFFFFC46B) else Color(0xFFEAF1FF),
+                    tint = if (network.kind == NetworkKind.ETHERNET) palette.accentAlt else palette.textPrimary,
                 ) { onOpenWifi() }
                 Spacer(Modifier.width(12.dp))
-                SquareChip(LauncherIcons.Gear, tint = Color(0xFFF4F8FF)) { showSettings = true }
+                SquareChip(LauncherIcons.Gear, tint = palette.textPrimary) { showSettings = true }
                 Spacer(Modifier.width(12.dp))
-                SquareChip(LauncherIcons.Power, tint = Color(0xFFFF9C8C)) {
+                SquareChip(LauncherIcons.Power, tint = palette.down, circle = true) {
                     if (ShellActions.powerOff()) {
                         onToast("Выключаю приставку…")
                     } else {
@@ -285,7 +315,7 @@ fun HomeScreen(
                     }
                 }
                 Spacer(Modifier.width(12.dp))
-                SquareChip(LauncherIcons.Reboot, tint = Color(0xFFA8D4FF)) {
+                SquareChip(LauncherIcons.Reboot, tint = palette.accent, circle = true) {
                     if (ShellActions.reboot()) {
                         onToast("Перезагружаю…")
                     } else {
@@ -417,6 +447,7 @@ fun HomeScreen(
                 onPrefsChange = { newPrefs ->
                     prefs = newPrefs
                     savePrefs(context, newPrefs)
+                    onThemeChange(newPrefs.theme)
                 },
                 onClose = { showSettings = false },
                 onToast = onToast,
@@ -457,29 +488,44 @@ private fun startVoice(
 @Composable
 private fun SquareChip(
     icon: ImageVector,
-    tint: Color = TextPrimary,
+    tint: Color? = null,
+    circle: Boolean = false,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    GlassSurface(
-        modifier = Modifier
-            .size(64.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            ),
-        focused = focused,
-    ) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(30.dp),
-            )
+    val palette = LocalTvPalette.current
+    val color = tint ?: palette.textPrimary
+    val shape = if (circle) CircleShape else RoundedCornerShape(20.dp)
+    val modifier = Modifier
+        .size(64.dp)
+        .clip(shape)
+        .clickable(
+            interactionSource = interaction,
+            indication = null,
+            onClick = onClick,
+        )
+    if (circle) {
+        GlassCircle(modifier = modifier, focused = focused) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = color,
+                    modifier = Modifier.size(30.dp),
+                )
+            }
+        }
+    } else {
+        GlassSurface(modifier = modifier, focused = focused) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = color,
+                    modifier = Modifier.size(30.dp),
+                )
+            }
         }
     }
 }
@@ -503,7 +549,7 @@ private fun CryptoCard(
 }
 
 @Composable
-private fun WallpaperLayer(wallpaper: ImageBitmap?) {
+private fun WallpaperLayer(wallpaper: ImageBitmap?, palette: TvPalette) {
     Box(modifier = Modifier.fillMaxSize()) {
         if (wallpaper != null) {
             Image(
@@ -518,9 +564,9 @@ private fun WallpaperLayer(wallpaper: ImageBitmap?) {
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                Color(0xB8040A14),
-                                Color(0xC208101E),
-                                Color(0xD9040A14),
+                                palette.scrimTop,
+                                palette.scrimMid,
+                                palette.scrimBottom,
                             )
                         )
                     ),
@@ -531,7 +577,7 @@ private fun WallpaperLayer(wallpaper: ImageBitmap?) {
                     .fillMaxSize()
                     .background(
                         Brush.radialGradient(
-                            colors = listOf(Color(0xFF16233A), Color(0xFF05080D)),
+                            colors = listOf(palette.cardTop, palette.scrimBottom),
                             radius = 1_400f,
                         )
                     ),
@@ -548,6 +594,7 @@ private fun readPrefs(context: android.content.Context): LauncherPrefs {
         showCrypto = prefs.getBoolean("show_crypto", true),
         showSport = prefs.getBoolean("show_sport", true),
         widgetOpacity = prefs.getFloat("widget_opacity", 1f),
+        theme = prefs.getString("theme", "dark-blue") ?: "dark-blue",
     )
 }
 
@@ -558,5 +605,6 @@ private fun savePrefs(context: android.content.Context, value: LauncherPrefs) {
         .putBoolean("show_crypto", value.showCrypto)
         .putBoolean("show_sport", value.showSport)
         .putFloat("widget_opacity", value.widgetOpacity)
+        .putString("theme", value.theme)
         .apply()
 }

@@ -1,6 +1,7 @@
 package ru.azik.mytvlauncher.data
 
 import android.content.Context
+import android.util.Base64
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
@@ -8,6 +9,7 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -34,12 +36,12 @@ data class SportsSnapshot(
 /**
  * Спортивный виджет — вертикальная бегущая строка.
  *
- * Источник — открытые фиды Flashscore (без ключа):
- *   футбол   f_1_0_3  — матчи дня и ближайших дней;
- *   лыжи      f_40_0_3 — FIS Cross-Country World Cup;
- *   биатлон   f_41_0_3 — IBU World Cup.
- * Формат фида: блоки через `¬~`, внутри — пары `ключ÷значение` через `¬`.
- * Время в фиде — UTC-эпоха, показываем строго по Москве.
+ * Приоритетный источник футбола — неофициальное API FotMob
+ * (`/api/data/matches?date=YYYYMMDD`, подпись `x-mas` из веб-клиента):
+ * отдаёт премьер-лиги одним куском с именами команд. Если FotMob
+ * недоступен (401/403/таймаут) — падаем на открытые фиды Flashscore.
+ * Зимние виды (FIS / IBU) всегда берём из Flashscore: у FotMob их нет.
+ * Время везде переводим в Москву.
  */
 object SportsProvider {
 
@@ -48,14 +50,24 @@ object SportsProvider {
     private const val KEY_DATA = "data"
     private const val KEY_AT = "at"
     private const val TTL_MS = 10 * 60_000L
+    private const val MAX_EVENTS = 60
+
+    // ---------- FotMob ----------
+    private const val FM_BASE = "https://www.fotmob.com/api/data/matches?date="
+    private const val FM_SECRET = "b0373f4d0743707732472d658ccc12ff7577eca80b90710e21b9b814883c99ea"
+    private const val FM_FOO = "production:edf0a35fc44505537e6c0141bc19582a03ffb240"
+    private const val FM_BUILD = "1796391363542"
+    private const val FM_UA =
+        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36"
+
+    // ---------- Flashscore ----------
     private const val FSIGN = "SW9D1eZo"
     private const val BASE = "https://local-global.flashscore.ninja/2/x/feed/"
-
     private const val SEP = '\u00ac'      // ¬ — разделитель полей
     private const val BLOCK = "\u00ac~"   // ¬~ — разделитель блоков
     private const val KV = '\u00f7'       // ÷ — разделитель ключ/значение
 
-    private val LEAGUES = linkedMapOf(
+    private val FS_LEAGUES = linkedMapOf(
         "RUSSIA: Premier League" to "РПЛ",
         "SPAIN: LaLiga" to "Ла Лига",
         "ENGLAND: Premier League" to "АПЛ",
@@ -63,6 +75,29 @@ object SportsProvider {
         "ITALY: Serie A" to "Серия А",
         "GERMANY: Bundesliga" to "Бундеслига",
         "FRANCE: Ligue 1" to "Лига 1",
+    )
+
+    /** Топ-клубы: их матчи держим в начале очереди, если совпадает время. */
+    private val TOP_TEAMS = listOf(
+        "Zenit", "Spartak", "CSKA", "Lokomotiv", "Dynamo", "Krasnodar",
+        "Real Madrid", "Barcelona", "Atletico", "Bayern", "Borussia Dortmund",
+        "Paris Saint-Germain", "Arsenal", "Tottenham",
+    )
+
+    /** Английские названия → привычные русские (FotMob отдаёт en). */
+    private val RU_NAMES = mapOf(
+        "Zenit" to "Зенит", "Spartak Moscow" to "Спартак", "Spartak" to "Спартак",
+        "CSKA Moscow" to "ЦСКА", "CSKA" to "ЦСКА",
+        "Lokomotiv Moscow" to "Локомотив", "Lokomotiv" to "Локомотив",
+        "Dynamo Moscow" to "Динамо", "Dynamo" to "Динамо",
+        "Krasnodar" to "Краснодар",
+        "Real Madrid" to "Реал Мадрид", "Barcelona" to "Барселона",
+        "Atletico Madrid" to "Атлетико", "Atletico" to "Атлетико",
+        "Bayern Munich" to "Бавария", "Bayern" to "Бавария",
+        "Borussia Dortmund" to "Боруссия Дортмунд",
+        "Paris Saint-Germain" to "ПСЖ", "Paris SG" to "ПСЖ",
+        "Arsenal" to "Арсенал", "Tottenham" to "Тоттенхэм",
+        "Tottenham Hotspur" to "Тоттенхэм",
     )
 
     private val msk: TimeZone get() = TimeZone.getTimeZone("Europe/Moscow")
@@ -92,11 +127,20 @@ object SportsProvider {
         val now = System.currentTimeMillis()
         val events = ArrayList<SportEvent>()
 
-        eventList(text(feedUrl(1)), SportKind.FOOTBALL, now, LEAGUES)?.let { events += it }
-        eventList(text(feedUrl(40)), SportKind.SKI, now, null)?.let { events += it.take(14) }
-        eventList(text(feedUrl(41)), SportKind.BIATHLON, now, null)?.let { events += it.take(14) }
+        // 1) Футбол: сначала FotMob, при любой ошибке — Flashscore.
+        val football = fotMobFootball(now) ?: flashscoreFootball(now)
+        football?.let { events += it }
 
-        val sorted = events.distinctBy { it.id }.sortedBy { it.startAt }
+        // 2) Зимние виды — только Flashscore.
+        eventList(text(feedUrl(40)), SportKind.SKI, now, null)?.let { events += it.take(16) }
+        eventList(text(feedUrl(41)), SportKind.BIATHLON, now, null)?.let { events += it.take(16) }
+
+        val sorted = events
+            .distinctBy { it.id }
+            .filter { it.startAt > now - 3 * 60 * 60_000L }
+            .sortedWith(compareByDescending<SportEvent> { it.live }.thenBy { it.startAt })
+            .take(MAX_EVENTS)
+
         if (sorted.isEmpty()) return@runCatching null
 
         val snapshot = SportsSnapshot(sorted, now)
@@ -107,16 +151,122 @@ object SportsProvider {
         snapshot
     }.onFailure { Log.w(TAG, "не удалось обновить спорт", it) }.getOrNull()
 
+    // ---------------------------------------------------------------- FotMob
+
+    /**
+     * Подпись `x-mas`, как в веб-клиенте FotMob:
+     * base64(JSON{body:{url,code,foo,buildTime}, signature: upper(sha256(JSON(body)+secret))}).
+     */
+    private fun fotMobToken(url: String): String {
+        val body = JSONObject()
+            .put("url", url)
+            .put("code", System.currentTimeMillis())
+            .put("foo", FM_FOO)
+            .put("buildTime", FM_BUILD)
+        val raw = body.toString()
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest((raw + FM_SECRET).toByteArray(Charsets.UTF_8))
+        val signature = digest.joinToString("") { "%02X".format(it) }
+        val payload = JSONObject()
+            .put("body", body)
+            .put("signature", signature)
+            .toString()
+        return Base64.encodeToString(payload.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+    }
+
+    private fun fotMobFootball(now: Long): List<SportEvent>? {
+        val result = ArrayList<SportEvent>()
+        for (offsetDays in 0..2) {
+            val date = dayKey(now + offsetDays * 24L * 60 * 60_000L)
+            val url = FM_BASE + date
+            val body = httpText(
+                url,
+                mapOf(
+                    "User-Agent" to FM_UA,
+                    "Accept" to "application/json",
+                    "Referer" to "https://www.fotmob.com/",
+                    "x-mas" to fotMobToken(url),
+                ),
+            ) ?: continue
+            parseFotMob(body)?.let { result += it }
+            if (result.size >= MAX_EVENTS) break
+        }
+        return result.ifEmpty { null }
+    }
+
+    private fun parseFotMob(body: String): List<SportEvent>? = runCatching {
+        val root = JSONObject(body)
+        val leagues = root.optJSONArray("leagues") ?: return null
+        val result = ArrayList<SportEvent>()
+        for (i in 0 until leagues.length()) {
+            val league = leagues.optJSONObject(i) ?: continue
+            val label = leagueLabel(league.optString("ccode"), league.optString("name")) ?: continue
+            val matches = league.optJSONArray("matches") ?: continue
+            for (j in 0 until matches.length()) {
+                val match = matches.optJSONObject(j) ?: continue
+                val startAt = match.optLong("timeTS")
+                if (startAt <= 0L) continue
+                val home = match.optJSONObject("home")?.optString("name").orEmpty().trim()
+                val away = match.optJSONObject("away")?.optString("name").orEmpty().trim()
+                if (home.isEmpty() || away.isEmpty()) continue
+                val status = match.optJSONObject("status")
+                val started = status?.optBoolean("started") ?: false
+                val finished = status?.optBoolean("finished") ?: false
+                val reason = status?.optJSONObject("reason")?.optString("short").orEmpty()
+                val homeScore = match.optJSONObject("home")?.optInt("score", -1) ?: -1
+                val awayScore = match.optJSONObject("away")?.optInt("score", -1) ?: -1
+                val score = if (started && homeScore >= 0 && awayScore >= 0) "$homeScore:$awayScore" else null
+                val homeRu = localize(home)
+                val awayRu = localize(away)
+                result += SportEvent(
+                    id = "fm-" + match.optLong("id", 0L),
+                    kind = SportKind.FOOTBALL,
+                    league = label,
+                    title = "$homeRu — $awayRu",
+                    venue = if (reason.isNotEmpty()) reason else dayText(startAt),
+                    startAt = startAt,
+                    live = started && !finished,
+                    score = score,
+                )
+            }
+        }
+        result.sortedBy { it.startAt }
+    }.getOrNull()
+
+    private fun leagueLabel(ccode: String, name: String): String? {
+        val key = name.trim()
+        return when {
+            ccode == "RUS" && key.contains("Premier", ignoreCase = true) -> "РПЛ"
+            ccode == "ESP" && key.contains("LaLiga", ignoreCase = true) -> "Ла Лига"
+            ccode == "ENG" && key.equals("Premier League", ignoreCase = true) -> "АПЛ"
+            ccode == "GER" && key.equals("Bundesliga", ignoreCase = true) -> "Бундеслига"
+            ccode == "ITA" && key.equals("Serie A", ignoreCase = true) -> "Серия А"
+            ccode == "FRA" && key.contains("Ligue 1", ignoreCase = true) -> "Лига 1"
+            ccode == "NED" && key.equals("Eredivisie", ignoreCase = true) -> "Эредивизи"
+            else -> null
+        }
+    }
+
+    private fun localize(name: String): String = RU_NAMES[name] ?: name
+
+    fun isTopTeam(name: String): Boolean = TOP_TEAMS.any { name.contains(it, ignoreCase = true) }
+
+    // ------------------------------------------------------------ Flashscore
+
+    private fun flashscoreFootball(now: Long): List<SportEvent>? =
+        eventList(text(feedUrl(1)), SportKind.FOOTBALL, now, FS_LEAGUES)?.sortedBy { it.startAt }
+
     private fun feedUrl(sportId: Int): URL = URL(BASE + "f_${sportId}_0_3_en_1")
 
-    private fun text(url: URL): String? = runCatching {
-        val connection = (url.openConnection() as HttpURLConnection).apply {
+    private fun text(url: URL): String? = httpText(url.toString(), mapOf("x-fsign" to FSIGN))
+
+    private fun httpText(url: String, headers: Map<String, String>): String? = runCatching {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 12_000
             readTimeout = 18_000
             requestMethod = "GET"
-            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
-            setRequestProperty("x-fsign", FSIGN)
             setRequestProperty("Accept-Encoding", "identity")
+            for ((k, v) in headers) setRequestProperty(k, v)
         }
         try {
             if (connection.responseCode != 200) return@runCatching null
@@ -178,7 +328,7 @@ object SportsProvider {
                     id = (f["AA"] ?: "$home$start"),
                     kind = kind,
                     league = league,
-                    title = "$home — $away",
+                    title = "${localize(home)} — ${localize(away)}",
                     venue = league,
                     startAt = start,
                     live = score != null && f["AB"] != "3",
@@ -210,7 +360,8 @@ object SportsProvider {
     private fun seconds(raw: String?): Long? =
         raw?.substringBefore('|')?.trim()?.toLongOrNull()?.takeIf { it > 0 }?.times(1000)
 
-    private fun scoreOf(f: Map<String, String>): String? {        val homeScore = f["AG"]?.toIntOrNull() ?: return null
+    private fun scoreOf(f: Map<String, String>): String? {
+        val homeScore = f["AG"]?.toIntOrNull() ?: return null
         val awayScore = f["AH"]?.toIntOrNull() ?: return null
         return "$homeScore:$awayScore"
     }
@@ -240,7 +391,8 @@ object SportsProvider {
             val item = array.optJSONObject(index) ?: continue
             result += SportEvent(
                 id = item.optString("id"),
-                kind = runCatching { SportKind.valueOf(item.optString("k")) }.getOrDefault(SportKind.FOOTBALL),
+                kind = runCatching { SportKind.valueOf(item.optString("k")) }
+                    .getOrDefault(SportKind.FOOTBALL),
                 league = item.optString("l"),
                 title = item.optString("t"),
                 venue = item.optString("v"),
