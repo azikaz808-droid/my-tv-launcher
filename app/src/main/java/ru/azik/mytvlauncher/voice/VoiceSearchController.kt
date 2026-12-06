@@ -356,7 +356,13 @@ class VoiceSearchController(private val context: Context) {
 
         override fun onBeginningOfSpeech() = Unit
 
-        override fun onRmsChanged(rmsdB: Float) = Unit
+        private var rmsCount = 0
+
+        override fun onRmsChanged(rmsdB: Float) {
+            // Диагностика «слышит/не слышит»: пишем каждый 5-й отсчёт.
+            rmsCount++
+            if (rmsCount % 5 == 0) Log.i(TAG, "rms=$rmsdB count=$rmsCount")
+        }
 
         override fun onBufferReceived(buffer: ByteArray?) = Unit
 
