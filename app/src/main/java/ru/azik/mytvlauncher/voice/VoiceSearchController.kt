@@ -1,6 +1,7 @@
 package ru.azik.mytvlauncher.voice
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -8,6 +9,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognitionListener
+import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.widget.Toast
@@ -27,6 +29,8 @@ import android.widget.Toast
 class VoiceSearchController(private val context: Context) {
 
     private var recognizer: SpeechRecognizer? = null
+    private val KATNISS_PACKAGE = "com.google.android.katniss"
+    private val KATNISS_SERVICE = "com.google.android.apps.tvsearch.voice.recognition.KatnissRecognitionService"
     private val main = Handler(Looper.getMainLooper())
 
     private var onPartialCb: ((String) -> Unit)? = null
@@ -60,7 +64,11 @@ class VoiceSearchController(private val context: Context) {
 
     private fun listen() {
         val speech = recognizer ?: run {
-            val created = SpeechRecognizer.createSpeechRecognizer(context)
+            val created = createRecognizer()
+            if (created == null) {
+                onFailedCb?.invoke("Распознавание речи недоступно")
+                return
+            }
             recognizer = created
             created.setRecognitionListener(listener)
             created
@@ -87,7 +95,33 @@ class VoiceSearchController(private val context: Context) {
         }
     }
 
+    /**
+     * Родной поиск Google ставит распознавание на сервис katniss, а системный
+     * `SpeechRecognizer.createSpeechRecognizer(context)` на этой прошивке берёт
+     * com.google.android.tts — он и слышит в разы хуже. Поэтому, если katniss
+     * установлен, создаём распознаватель с явным компонентом, как у родного поиска,
+     * и только при неудаче откатываемся на системный сервис по умолчанию.
+     */
+    private fun createRecognizer(): SpeechRecognizer? {
+        val katnissComponent = ComponentName(KATNISS_PACKAGE, KATNISS_SERVICE)
+        val katnissInstalled = runCatching {
+            context.packageManager
+                .resolveService(
+                    Intent(RecognitionService.SERVICE_INTERFACE).setPackage(KATNISS_PACKAGE),
+                    0,
+                ) != null
+        }.getOrDefault(false)
+
+        if (katnissInstalled) {
+            runCatching { SpeechRecognizer.createSpeechRecognizer(context, katnissComponent) }
+                .getOrNull()
+                ?.let { return it }
+        }
+        return runCatching { SpeechRecognizer.createSpeechRecognizer(context) }.getOrNull()
+    }
+
     private val listener = object : RecognitionListener {
+
         override fun onReadyForSpeech(params: Bundle?) {
             isListening = true
         }

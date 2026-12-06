@@ -29,6 +29,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -40,7 +42,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -327,18 +328,14 @@ fun ChannelsWidget(
                     row.forEach { channel ->
                         val interaction = remember { MutableInteractionSource() }
                         val focused by interaction.collectIsFocusedAsState()
-                        Box(
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            Color(channel.color).copy(alpha = if (focused) 1f else 0.85f),
-                                            Color(channel.color).copy(alpha = if (focused) 0.75f else 0.55f),
-                                        )
-                                    )
+                                    Color(0xFFF4F7FB).copy(alpha = if (focused) 1f else 0.93f)
                                 )
                                 .border(
                                     width = if (focused) 3.dp else 0.dp,
@@ -348,26 +345,33 @@ fun ChannelsWidget(
                                 .clickable(interactionSource = interaction, indication = null) { onChannel(channel) }
                                 .focusable(interactionSource = interaction),
                         ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                                modifier = Modifier.fillMaxSize(),
+                            Box(
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Text(channel.emoji, fontSize = 26.sp)
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    channel.name,
-                                    style = TextStyle(
-                                        color = Color.White,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        shadow = mediaShadow,
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 4.dp),
-                                )
+                                if (channel.logoRes != null) {
+                                    // Настоящий логотип канала (локальный PNG из drawable-nodpi).
+                                    Image(
+                                        painter = painterResource(channel.logoRes),
+                                        contentDescription = channel.name,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.fillMaxSize().padding(8.dp),
+                                    )
+                                } else {
+                                    Text(channel.emoji, fontSize = 26.sp)
+                                }
                             }
+                            Text(
+                                channel.name,
+                                style = TextStyle(
+                                    color = Color(0xFF1B2230),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                            )
                         }
                     }
                     repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
