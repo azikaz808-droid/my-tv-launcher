@@ -38,6 +38,7 @@ class AssistantActivity : Activity() {
                             Intent.FLAG_ACTIVITY_SINGLE_TOP
                     )
                     putExtra(MainActivity.EXTRA_VOICE_ASSIST, true)
+                    putExtra(MainActivity.EXTRA_VOICE_SOURCE, MainActivity.SOURCE_REMOTE_BUTTON)
                 }
             )
         }

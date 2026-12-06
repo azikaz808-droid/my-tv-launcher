@@ -68,7 +68,8 @@ class VoiceSearchController(private val context: Context) {
     fun start(
         onPartial: (String) -> Unit,
         onResult: (String) -> Unit,
-        onFailed: (String) -> Unit
+        onFailed: (String) -> Unit,
+        remoteStart: Boolean = false
     ) {
         if (!hasMicPermission()) {
             onFailed("Нет разрешения на микрофон")
@@ -78,8 +79,11 @@ class VoiceSearchController(private val context: Context) {
         onResultCb = onResult
         onFailedCb = onFailed
         retryLeft = 1
+        this.remoteStart = remoteStart
         listen()
     }
+
+    private var remoteStart = false
 
     private fun listen() {
         if (!warmedUp) {
@@ -91,13 +95,30 @@ class VoiceSearchController(private val context: Context) {
     }
 
     /**
-     * «Будит» микрофон: TV-прошивки держат вход в спящем режиме, пока приложение
-     * не откроет AudioRecord. Короткая запись 180 мс источником VOICE_RECOGNITION
-     * включает микрофон пульта, после чего отдаём вход сервису распознавания —
-     * иначе первая фраза теряется.
+     * «Будит» микрофон и ждёт НАСТОЯЩИХ данных.
+     *
+     * TV-прошивки держат вход в спящем режиме, пока приложение не откроет AudioRecord.
+     * Раньше мы просто писали 180 мс и отпускали вход — при старте с пульта аудио-тракт
+     * ещё не был готов, и SpeechRecognizer получал тишину (баг 2.6.14: «с кнопки на
+     * экране слышит, с пульта — только после Повторить»). Теперь читаем буфер в цикле,
+     * пока не придёт хотя бы один ненулевой отсчёт, но не дольше 500 мс. Для запуска
+     * с пульта дополнительно выставляем MODE_IN_COMMUNICATION и даём тракту 200 мс.
      */
     private fun warmUpMic(onReady: () -> Unit) {
         Thread({
+            var gotAudio = false
+            var reads = 0
+            // Для запуска с пульта сначала переводим тракт в режим связи, иначе
+            // AudioRecord откроется на «спящем» маршруте и вернёт одни нули.
+            if (remoteStart) {
+                runCatching {
+                    audioManager?.let { am ->
+                        am.mode = AudioManager.MODE_IN_COMMUNICATION
+                        Log.i("VoiceSearch", "remote start: MODE_IN_COMMUNICATION set before warmup")
+                    }
+                }
+                runCatching { Thread.sleep(200) }
+            }
             runCatching {
                 val sampleRate = 16_000
                 val minBuf = AudioRecord.getMinBufferSize(
@@ -115,12 +136,28 @@ class VoiceSearchController(private val context: Context) {
                 try {
                     if (record.state == AudioRecord.STATE_INITIALIZED) {
                         record.startRecording()
-                        Thread.sleep(180)
+                        val buffer = ShortArray(1_600) // ~100 мс при 16 кГц
+                        val deadline = System.currentTimeMillis() + 500
+                        while (System.currentTimeMillis() < deadline) {
+                            val read = record.read(buffer, 0, buffer.size)
+                            reads++
+                            if (read > 0 && buffer.any { it.toInt() != 0 }) {
+                                gotAudio = true
+                                break
+                            }
+                        }
                         runCatching { record.stop() }
                     }
                 } finally {
                     runCatching { record.release() }
                 }
+            }
+            Log.i("VoiceSearch", "mic warmup reads=$reads gotAudio=$gotAudio remote=$remoteStart")
+
+            if (remoteStart) {
+                // Даём системе завершить переключение маршрута, прежде чем отдать
+                // вход распознавателю.
+                runCatching { Thread.sleep(200) }
             }
             main.post { onReady() }
         }, "mic-warmup").start()

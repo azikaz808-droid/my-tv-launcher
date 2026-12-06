@@ -128,6 +128,7 @@ fun HomeScreen(
     onToast: (String) -> Unit,
     onOpenWifi: () -> Unit,
     voiceTrigger: Int = 0,
+    voiceFromRemote: Boolean = false,
 ) {
     val context = LocalContext.current
     var themeId by remember { mutableStateOf(readPrefs(context).theme) }
@@ -140,6 +141,7 @@ fun HomeScreen(
             onOpenWifi = onOpenWifi,
             onThemeChange = { themeId = it },
             voiceTrigger = voiceTrigger,
+            voiceFromRemote = voiceFromRemote,
         )
     }
 }
@@ -153,6 +155,7 @@ private fun HomeContent(
     onOpenWifi: () -> Unit,
     onThemeChange: (String) -> Unit,
     voiceTrigger: Int = 0,
+    voiceFromRemote: Boolean = false,
 ) {
     val context = LocalContext.current
     val palette = LocalTvPalette.current
@@ -211,7 +214,8 @@ private fun HomeContent(
             },
             onFailed = { message ->
                 voiceError = message
-            }
+            },
+            remoteStart = voiceFromRemote,
         )
     }
 
@@ -221,14 +225,26 @@ private fun HomeContent(
     // Activity стала владельцем аудио-фокуса, иначе SpeechRecognizer стартует вхолостую
     // и микрофон «не слышит» (баг 2.6.12).
     val voiceLifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(voiceTrigger) {
-        if (voiceTrigger > 0 && !voiceVisible) {
+    LaunchedEffect(voiceTrigger, voiceFromRemote) {
+        if (voiceTrigger > 0) {
+            // Повторное нажатие должно перезапускать распознавание даже если на экране
+            // висит предыдущая ошибка «Не расслышал» — иначе кнопка «мертвая».
+            if (voiceVisible) {
+                voiceController.stop()
+                voiceVisible = false
+                voicePartial = null
+                voiceError = null
+            }
             var waited = 0
             while (voiceLifecycleOwner.lifecycle.currentState != Lifecycle.State.RESUMED && waited < 2_000) {
                 delay(100)
                 waited += 100
             }
-            delay(400)
+            // С пульта тракт переключается на микрофон пульта дольше: пока AudioRecord
+            // не отдал реальные данные, SpeechRecognizer стартует вхолостую (баг 2.6.14).
+            val settle = if (voiceFromRemote) 900L else 400L
+            android.util.Log.i("VoiceSearch", "trigger remote=$voiceFromRemote resumed after ${waited}ms, settle=${settle}ms")
+            delay(settle)
             if (!voiceVisible) beginVoice()
         }
     }
@@ -715,6 +731,7 @@ private fun startVoice(
     onPartial: (String) -> Unit,
     onResult: (String) -> Unit,
     onFailed: (String) -> Unit,
+    remoteStart: Boolean = false,
 ) {
     // Остаёмся в своём оверлее: системный ACTION_VOICE_COMMAND больше не вызываем.
     if (!controller.hasMicPermission()) {
@@ -729,6 +746,7 @@ private fun startVoice(
         onPartial = onPartial,
         onResult = onResult,
         onFailed = onFailed,
+        remoteStart = remoteStart,
     )
 }
 

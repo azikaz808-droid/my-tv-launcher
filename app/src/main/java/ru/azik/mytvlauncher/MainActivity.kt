@@ -11,6 +11,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -34,6 +36,13 @@ class MainActivity : ComponentActivity() {
      * и открывает наш оверлей «Слушаю…» вместо системного Google-ассистента.
      */
     private var voiceTrigger by mutableIntStateOf(0)
+
+    /**
+     * true — голос запущен физической кнопкой пульта (через AssistantActivity).
+     * На этот путь нужна более длинная пауза: аудио-тракт переключается на микрофон
+     * пульта не мгновенно (баг 2.6.14 — первый раз «не слышит»).
+     */
+    private var voiceFromRemote by mutableStateOf(false)
     private val watchdogHandler = Handler(Looper.getMainLooper())
     private val watchdog = object : Runnable {
         override fun run() {
@@ -44,7 +53,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (intent?.getBooleanExtra(EXTRA_VOICE_ASSIST, false) == true) voiceTrigger = 1
+        if (intent?.getBooleanExtra(EXTRA_VOICE_ASSIST, false) == true) {
+            if (intent.getStringExtra(EXTRA_VOICE_SOURCE) == SOURCE_REMOTE_BUTTON) voiceFromRemote = true
+            voiceTrigger = 1
+        }
         ensureAccessibilityService()
 
         // Чтение локальных подборок Android TV (Watch Next) от Seena/Alpac:
@@ -122,6 +134,7 @@ class MainActivity : ComponentActivity() {
                     onToast = { message -> toast(message) },
                     onOpenWifi = { openWifiSettings() },
                     voiceTrigger = voiceTrigger,
+                    voiceFromRemote = voiceFromRemote,
                 )
             }
         }
@@ -133,7 +146,10 @@ class MainActivity : ComponentActivity() {
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.getBooleanExtra(EXTRA_VOICE_ASSIST, false)) voiceTrigger++
+        if (intent.getBooleanExtra(EXTRA_VOICE_ASSIST, false)) {
+            if (intent.getStringExtra(EXTRA_VOICE_SOURCE) == SOURCE_REMOTE_BUTTON) voiceFromRemote = true
+            voiceTrigger++
+        }
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
@@ -266,5 +282,9 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** Extra для AssistantActivity: «открой наш голосовой оверлей». */
         const val EXTRA_VOICE_ASSIST = "voice_assist"
+
+        /** Extra-источник запуска: физическая кнопка пульта. */
+        const val EXTRA_VOICE_SOURCE = "voice_source"
+        const val SOURCE_REMOTE_BUTTON = "remote_button"
     }
 }
