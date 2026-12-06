@@ -196,15 +196,65 @@ class VoiceSearchController(private val context: Context) {
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 800L)
         }
 
-        // Фокус только что захвачен: даём системе 150 мс переключить маршрут звука
-        // на микрофон пульта, иначе первый пакет аудио теряется и приходит NO_SPEECH.
-        main.postDelayed({
-            val res = runCatching { speech.startListening(intent) }
-            if (res.isFailure) {
-                abandonAudioFocus()
-                onFailedCb?.invoke("Микрофон недоступен")
+        // Фокус только что захвачен: запускаем ВТОРОЙ «глухой» прогон AudioRecord.
+        // Пока приложение не владело аудио, прошивка держала микрофон закрытым —
+        // поэтому первый startListening при старте с пульта получал тишину и
+        // распознавание срабатывало только со второго раза (баг 2.6.15).
+        // Прогон идёт в фоне, затем 150 мс на переключение маршрута и старт.
+        Thread({
+            if (remoteStart) primeMicAfterFocus()
+            main.postDelayed({
+                val res = runCatching { speech.startListening(intent) }
+                if (res.isFailure) {
+                    abandonAudioFocus()
+                    onFailedCb?.invoke("Микрофон недоступен")
+                }
+            }, 150)
+        }, "mic-prime").start()
+    }
+
+    /**
+     * Повторное открытие входа уже ПОСЛЕ захвата аудио-фокуса: читаем буфер,
+     * пока не придёт живой звук (или 400 мс). Именно этот прогон «расшевеливает»
+     * маршрут пульта — после него SpeechRecognizer слышит с первого раза.
+     */
+    private fun primeMicAfterFocus() {
+        var gotAudio = false
+        var reads = 0
+        runCatching {
+            val sampleRate = 16_000
+            val minBuf = AudioRecord.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+            ).coerceAtLeast(sampleRate)
+            val record = AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                sampleRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                minBuf * 2,
+            )
+            try {
+                if (record.state == AudioRecord.STATE_INITIALIZED) {
+                    record.startRecording()
+                    val buffer = ShortArray(1_600)
+                    val deadline = System.currentTimeMillis() + 400
+                    while (System.currentTimeMillis() < deadline) {
+                        val read = record.read(buffer, 0, buffer.size)
+                        reads++
+                        if (read > 0 && buffer.any { it.toInt() != 0 }) {
+                            gotAudio = true
+                            break
+                        }
+                    }
+                    runCatching { record.stop() }
+                }
+            } finally {
+                runCatching { record.release() }
             }
-        }, 150)
+        }
+        Log.i(TAG, "post-focus prime reads=$reads gotAudio=$gotAudio")
     }
 
     /**
