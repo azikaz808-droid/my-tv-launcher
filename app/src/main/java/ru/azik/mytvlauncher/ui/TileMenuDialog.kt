@@ -47,13 +47,15 @@ import kotlinx.coroutines.delay
  * Фокус ставится на корневой Box, а D-pad обрабатывается вручную:
  * индекс выбранной кнопки хранится в selected. Это убирает зависимость
  * от того, как Compose раздаёт фокус детям в оверлее.
+ *
+ * «Переместить» переводит лаунчер в режим перемещения (см. HomeScreen):
+ * стрелки двигают плитку на любое число позиций, выход — по «Назад».
  */
 @Composable
 fun TileMenuDialog(
     title: String,
+    onMove: () -> Unit,
     onHide: () -> Unit,
-    onLeft: () -> Unit,
-    onRight: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val rootFocus = remember { FocusRequester() }
@@ -64,9 +66,8 @@ fun TileMenuDialog(
 
     fun activate(index: Int) {
         when (index) {
-            0 -> onLeft()
-            1 -> onRight()
-            2 -> onHide()
+            0 -> onMove()
+            1 -> onHide()
             else -> onDismiss()
         }
     }
@@ -81,31 +82,18 @@ fun TileMenuDialog(
             .onPreviewKeyEvent { event ->
                 if (!armed || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (event.key) {
-                    Key.DirectionLeft -> {
-                        selected = if (selected == 1) 0 else selected
-                        true
-                    }
-
-                    Key.DirectionRight -> {
-                        selected = if (selected == 0) 1 else selected
+                    Key.DirectionLeft, Key.DirectionRight -> {
+                        selected = if (selected == 0) 1 else 0
                         true
                     }
 
                     Key.DirectionUp -> {
-                        selected = when (selected) {
-                            3 -> 2
-                            2 -> 0
-                            else -> selected
-                        }
+                        selected = if (selected == 2) 0 else selected
                         true
                     }
 
                     Key.DirectionDown -> {
-                        selected = when (selected) {
-                            0, 1 -> 2
-                            2 -> 3
-                            else -> selected
-                        }
+                        selected = if (selected == 0 || selected == 1) 2 else selected
                         true
                     }
 
@@ -123,7 +111,7 @@ fun TileMenuDialog(
             focused = true,
             tint = Color(0xF20A1220),
             modifier = Modifier
-                .width(440.dp)
+                .width(470.dp)
                 .clip(RoundedCornerShape(28.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -151,25 +139,18 @@ fun TileMenuDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     MenuButton(
-                        label = "⬅ Влево",
+                        label = "✥ Переместить",
                         selected = selected == 0,
-                        onClick = { if (armed) onLeft() },
+                        onClick = { if (armed) onMove() },
                         modifier = Modifier.weight(1f),
                     )
                     MenuButton(
-                        label = "Вправо ➡",
+                        label = "🙈 Скрыть",
                         selected = selected == 1,
-                        onClick = { if (armed) onRight() },
+                        onClick = { if (armed) onHide() },
                         modifier = Modifier.weight(1f),
                     )
                 }
-                Spacer(Modifier.height(10.dp))
-                MenuButton(
-                    label = "🙈 Скрыть",
-                    selected = selected == 2,
-                    onClick = { if (armed) onHide() },
-                    modifier = Modifier.fillMaxWidth(),
-                )
                 Spacer(Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -177,7 +158,7 @@ fun TileMenuDialog(
                 ) {
                     MenuButton(
                         label = "Отмена",
-                        selected = selected == 3,
+                        selected = selected == 2,
                         onClick = { if (armed) onDismiss() },
                     )
                 }

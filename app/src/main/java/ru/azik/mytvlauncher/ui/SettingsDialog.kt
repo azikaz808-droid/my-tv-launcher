@@ -137,7 +137,7 @@ fun SettingsDialog(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.padding(top = 8.dp),
                 ) {
-                    FocusPill(onClick = { onPrefsChange(prefs.copy(widgetOpacity = (prefs.widgetOpacity - 0.05f).coerceIn(0.35f, 1f))) }) {
+                    FocusPill(onClick = { onPrefsChange(prefs.copy(widgetOpacity = (prefs.widgetOpacity - 0.05f).coerceIn(0.10f, 1f))) }) {
                         Text("−", color = palette.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     }
                     Text(
@@ -146,7 +146,7 @@ fun SettingsDialog(
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    FocusPill(onClick = { onPrefsChange(prefs.copy(widgetOpacity = (prefs.widgetOpacity + 0.05f).coerceIn(0.35f, 1f))) }) {
+                    FocusPill(onClick = { onPrefsChange(prefs.copy(widgetOpacity = (prefs.widgetOpacity + 0.05f).coerceIn(0.10f, 1f))) }) {
                         Text("+", color = palette.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     }
                 }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +38,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -132,6 +138,8 @@ private fun HomeContent(
     var orderKeys by remember { mutableStateOf(TilePrefs.loadOrder(context)) }
     var extraKeys by remember { mutableStateOf(TilePrefs.loadExtra(context)) }
     var menuEntry by remember { mutableStateOf<AppEntry?>(null) }
+    var movingEntry by remember { mutableStateOf<AppEntry?>(null) }
+    val moveFocus = remember { FocusRequester() }
     var wallpaper by remember { mutableStateOf(WallpaperProvider.loadRandom(context)) }
     var weather by remember { mutableStateOf(WeatherProvider.cached(context)) }
     var crypto by remember { mutableStateOf(CryptoProvider.cached(context)) }
@@ -251,6 +259,20 @@ private fun HomeContent(
 
     BackHandler(enabled = showAllApps) { showAllApps = false }
 
+    // Режим перемещения плитки: стрелки двигают её по карусели,
+    // выход — только по «Назад», порядок к этому моменту уже сохранён.
+    BackHandler(enabled = movingEntry != null) {
+        persistOrder(orderKeys)
+        movingEntry = null
+    }
+
+    LaunchedEffect(movingEntry) {
+        if (movingEntry != null) {
+            delay(80)
+            runCatching { moveFocus.requestFocus() }
+        }
+    }
+
     if (showAllApps) {
         AllAppsScreen(
             apps = repository.allApps(),
@@ -260,15 +282,21 @@ private fun HomeContent(
         return
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize(),
+    ) {
         WallpaperLayer(wallpaper, palette)
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 28.dp, vertical = 12.dp),
+                .padding(vertical = 12.dp),
         ) {
-            Row(verticalAlignment = Alignment.Top) {
+            Row(
+                modifier = Modifier.padding(horizontal = 28.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
                 Column(modifier = Modifier.weight(1f)) {
                     if (prefs.showClock) {
                         Text(
@@ -329,7 +357,9 @@ private fun HomeContent(
 
             if (prefs.showWeather || prefs.showCrypto || prefs.showSport) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 28.dp),
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -353,18 +383,24 @@ private fun HomeContent(
             LazyRow(
                 state = listState,
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
-                // Крайним плиткам нужен запас, иначе их фокусное увеличение
-                // обрезается границей LazyRow и выглядит как полоса у края экрана.
-                contentPadding = PaddingValues(horizontal = 36.dp),
+                // Отступы внутри ленты, а не у колонки: иначе LazyRow обрезает
+                // фокусное увеличение крайних плиток ровно по границе паддинга.
+                contentPadding = PaddingValues(horizontal = 28.dp),
             ) {
-                items(visibleApps.size) { index ->
+                items(
+                    count = visibleApps.size,
+                    key = { index -> TilePrefs.keyOf(visibleApps[index]) },
+                ) { index ->
                     val entry = visibleApps[index]
+                    val moving = movingEntry != null &&
+                        TilePrefs.keyOf(movingEntry!!) == TilePrefs.keyOf(entry)
                     AppTile(
                         title = entry.title,
                         icon = entry.icon,
                         packageName = entry.packageName,
                         installed = entry.installed,
                         showLabel = false,
+                        highlight = moving,
                         onClick = { onOpenApp(entry) },
                         onLongClick = { menuEntry = entry },
                         modifier = Modifier
@@ -423,16 +459,54 @@ private fun HomeContent(
                     persistHidden(hiddenKeys + TilePrefs.keyOf(entry))
                     menuEntry = null
                 },
-                onLeft = {
-                    moveTile(entry, -1)
+                onMove = {
                     menuEntry = null
-                },
-                onRight = {
-                    moveTile(entry, 1)
-                    menuEntry = null
+                    movingEntry = entry
                 },
                 onDismiss = { menuEntry = null },
             )
+        }
+
+        if (movingEntry != null) {
+            // В режиме перемещения фокус живёт на оверлее: перестановка плиток перестраивает
+            // LazyRow и плитка теряет фокус, из-за чего стрелки переставали работать.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .focusRequester(moveFocus)
+                    .focusable()
+                    .onPreviewKeyEvent { event ->
+                        val moving = movingEntry ?: return@onPreviewKeyEvent false
+                        if (event.type != KeyEventType.KeyDown) {
+                            return@onPreviewKeyEvent false
+                        }
+                        when (event.key) {
+                            Key.DirectionLeft -> {
+                                moveTile(moving, -1)
+                                true
+                            }
+
+                            Key.DirectionRight -> {
+                                moveTile(moving, 1)
+                                true
+                            }
+
+                            // OK в режиме перемещения не должен запускать приложение.
+                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> true
+                            else -> false
+                        }
+                    },
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                GlassSurface(modifier = Modifier.padding(bottom = 172.dp)) {
+                    Text(
+                        text = "Перемещение: ◀ ▶ — двигать плитку, «Назад» — сохранить",
+                        color = palette.textPrimary,
+                        fontSize = 15.sp,
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
+                    )
+                }
+            }
         }
 
         if (showSettings) {
@@ -566,11 +640,13 @@ private fun WallpaperLayer(wallpaper: ImageBitmap?, palette: TvPalette) {
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
+                        // Нейтральный scrim: только лёгкое затемнение под текст.
+                        // Обои остаются в своих настоящих цветах на любой теме.
                         Brush.verticalGradient(
                             listOf(
-                                palette.scrimTop,
-                                palette.scrimMid,
-                                palette.scrimBottom,
+                                Color(0x40000000),
+                                Color(0x26000000),
+                                Color(0x4D000000),
                             )
                         )
                     ),

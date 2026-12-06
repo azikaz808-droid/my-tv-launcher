@@ -175,6 +175,8 @@ fun AppTile(
     vector: ImageVector? = null,
     packageName: String? = null,
     onLongClick: (() -> Unit)? = null,
+    /** Режим перемещения: плитка подсвечивается акцентом, даже когда фокус ушёл на оверлей. */
+    highlight: Boolean = false,
 ) {
     val context = LocalContext.current
     val palette = LocalTvPalette.current
@@ -194,7 +196,7 @@ fun AppTile(
         modifier = modifier
             .scale(
                 animateFloatAsState(
-                    targetValue = if (focused) 1.05f else 1f,
+                    targetValue = if (focused || highlight) 1.05f else 1f,
                     animationSpec = tween(160),
                     label = "tileScale",
                 ).value,
@@ -245,8 +247,12 @@ fun AppTile(
                 .clip(CircleShape)
                 .background(roundIcon?.background ?: palette.cardBottom)
                 .border(
-                    width = if (focused) 3.dp else 1.dp,
-                    color = if (focused) palette.focus else palette.cardBorder,
+                    width = if (focused || highlight) 3.dp else 1.dp,
+                    color = when {
+                        highlight -> palette.accent
+                        focused -> palette.focus
+                        else -> palette.cardBorder
+                    },
                     shape = CircleShape,
                 ),
             contentAlignment = Alignment.Center,
