@@ -54,6 +54,49 @@ object ChannelsProvider {
             .onFailure { runCatching { context.startActivity(fallback) } }
     }
 
+    /** Главный экран SmartTube/NoDpiTube — так просил пользователь для виджета YouTube. */
+    fun openSmartTube(context: Context) {
+        val main = context.packageManager.getLaunchIntentForPackage("com.youtube.commensal")
+        if (main != null) {
+            main.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { context.startActivity(main) }.isSuccess) return
+        }
+        openApp(context, "com.google.android.youtube.tv")
+    }
+
+    /** Открыть главный экран произвольного приложения. */
+    fun openApp(context: Context, packageName: String) {
+        val launch = context.packageManager.getLaunchIntentForPackage(packageName)
+        if (launch != null) {
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(launch) }
+        } else {
+            Toast.makeText(context, "Приложение не установлено", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /**
+     * Пытается открыть конкретный канал Витрины через deep link.
+     * Витрина не документирует схему, поэтому пробуем известные варианты и
+     * в любом случае оставляем пользователю само приложение.
+     */
+    fun openChannel(context: Context, name: String) {
+        val encoded = Uri.encode(name)
+        val candidates = listOf(
+            "vitrina://channel?name=$encoded",
+            "tv.vitrina.tvclient://channel/$encoded",
+            "vitrinatv://channel?title=$encoded",
+        )
+        for (raw in candidates) {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(raw)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                setPackage(VITRINA)
+            }
+            if (runCatching { context.startActivity(intent) }.isSuccess) return
+        }
+        open(context)
+    }
+
     /**
      * Пробует deep-link на страницу фильма и, если приложение его не принимает,
      * просто открывает приложение.

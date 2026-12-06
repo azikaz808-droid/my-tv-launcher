@@ -189,19 +189,6 @@ fun SettingsDialog(
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))
-                SectionTitle("Источники виджетов")
-                PrefTextField(
-                    label = "ID YouTube-канала",
-                    value = prefs.ytChannel,
-                    onChange = { onPrefsChange(prefs.copy(ytChannel = it.trim())) },
-                )
-                PrefTextField(
-                    label = "TMDB-токен (пусто = TVMaze)",
-                    value = prefs.tmdbToken,
-                    onChange = { onPrefsChange(prefs.copy(tmdbToken = it.trim())) },
-                )
-
                 Spacer(Modifier.height(14.dp))
                 SectionTitle("Плитки")
                 FocusPill(
@@ -330,41 +317,5 @@ private fun CompactPill(title: String, onClick: () -> Unit) {
     val palette = LocalTvPalette.current
     FocusPill(onClick = onClick) {
         Text(title, color = palette.textPrimary, fontSize = 15.sp)
-    }
-}
-
-/** Поле ввода для настроек: ID канала, токен TMDB. */
-@Composable
-private fun PrefTextField(label: String, value: String, onChange: (String) -> Unit) {
-    val palette = LocalTvPalette.current
-    var focused by remember { mutableStateOf(false) }
-    Column(Modifier.padding(top = 8.dp)) {
-        Text(label, color = palette.textSecondary, fontSize = 12.sp)
-        BasicTextField(
-            value = value,
-            onValueChange = onChange,
-            singleLine = true,
-            cursorBrush = SolidColor(palette.accent),
-            textStyle = TextStyle(color = palette.textPrimary, fontSize = 15.sp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 4.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(palette.glassTint.copy(alpha = 0.5f))
-                .border(
-                    width = if (focused) 2.dp else 1.dp,
-                    color = if (focused) palette.focus else palette.cardBorder,
-                    shape = RoundedCornerShape(10.dp),
-                )
-                .onFocusChanged { focused = it.isFocused }
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            decorationBox = { inner ->
-                if (value.isBlank()) {
-                    Text("не задано", color = palette.textSecondary.copy(alpha = 0.6f), fontSize = 15.sp)
-                } else {
-                    inner()
-                }
-            },
-        )
     }
 }

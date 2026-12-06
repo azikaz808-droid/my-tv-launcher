@@ -34,12 +34,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,11 +52,26 @@ import ru.azik.mytvlauncher.data.MovieItem
 import ru.azik.mytvlauncher.data.YtVideo
 import ru.azik.mytvlauncher.ui.theme.LocalTvPalette
 
-/** Общая «коробка» виджета: скругление, фон карточки, тонкая рамка. */
+/**
+ * Контентный виджет: постеры/обложки — это картинки, а не иконки приложений.
+ * Текст поверх картинок всегда светлый и с тенью: читается на любой теме.
+ */
+private val mediaShadow = Shadow(color = Color(0xE6000000), offset = Offset(0f, 2f), blurRadius = 6f)
+private val mediaTitle = TextStyle(
+    color = Color.White,
+    fontSize = 14.sp,
+    fontWeight = FontWeight.SemiBold,
+    shadow = mediaShadow,
+)
+private val mediaSubtitle = TextStyle(
+    color = Color(0xFFDDE5F2),
+    fontSize = 11.sp,
+    shadow = mediaShadow,
+)
+
 @Composable
 private fun MediaCard(
     modifier: Modifier,
-    opacity: Float,
     content: @Composable () -> Unit,
 ) {
     val palette = LocalTvPalette.current
@@ -70,28 +88,23 @@ private fun MediaCard(
             }
             .padding(16.dp)
     ) {
-        if (opacity < 1f) {
-            Box(Modifier.fillMaxSize().background(Color.Transparent))
-        }
         content()
     }
 }
 
 @Composable
-private fun CardHeader(title: String, pill: String? = null, accent: Boolean = true) {
+private fun CardHeader(title: String, pill: String? = null, dotColor: Color = Color(0xFFE5484D)) {
     val palette = LocalTvPalette.current
     Row(verticalAlignment = Alignment.CenterVertically) {
-        if (accent) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFE5484D)))
-            Spacer(Modifier.width(8.dp))
-        }
-        Text(title, color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Box(Modifier.size(9.dp).clip(CircleShape).background(dotColor))
+        Spacer(Modifier.width(8.dp))
+        Text(title, color = palette.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.weight(1f))
-        if (pill != null) {
+        if (!pill.isNullOrBlank()) {
             Text(
                 pill,
                 color = palette.textSecondary,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .background(palette.glassTint.copy(alpha = 0.55f))
@@ -112,19 +125,38 @@ private fun rememberThumb(context: android.content.Context, key: String, url: St
     return bitmap
 }
 
+/** Затемняющая подложка под текстом внизу картинки — гарантирует контраст. */
+@Composable
+private fun BottomScrim(modifier: Modifier) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(54.dp)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.Transparent, Color(0xE6000000)),
+                )
+            )
+    )
+}
+
 // ------------------------------------------------------------------ YouTube
 
 @Composable
-fun YouTubeWidget(videos: List<YtVideo>, modifier: Modifier = Modifier, onClick: (YtVideo) -> Unit) {
+fun YouTubeWidget(
+    videos: List<YtVideo>,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     val palette = LocalTvPalette.current
     val context = LocalContext.current
-    MediaCard(modifier, 1f) {
+    MediaCard(modifier) {
         Column(Modifier.fillMaxSize()) {
-            CardHeader("YouTube", if (videos.isEmpty()) null else "${videos.size} новых")
+            CardHeader("YouTube", if (videos.isEmpty()) null else "свежее ${videos.size}", dotColor = Color(0xFFFF4D4D))
             Spacer(Modifier.height(10.dp))
             if (videos.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Укажите ID канала в настройках", color = palette.textSecondary, fontSize = 13.sp)
+                    Text("Загружаю ленту канала…", style = mediaSubtitle)
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -136,44 +168,37 @@ fun YouTubeWidget(videos: List<YtVideo>, modifier: Modifier = Modifier, onClick:
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(62.dp)
+                                .height(64.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(if (focused) palette.glassTop.copy(alpha = 0.28f) else Color.Transparent)
+                                .background(if (focused) palette.glassTop.copy(alpha = 0.30f) else Color.Transparent)
                                 .border(
                                     width = if (focused) 2.dp else 0.dp,
                                     color = if (focused) palette.focus else Color.Transparent,
                                     shape = RoundedCornerShape(14.dp),
                                 )
-                                .clickable(interactionSource = interaction, indication = null) { onClick(video) }
+                                .clickable(interactionSource = interaction, indication = null) { onClick() }
                                 .focusable(interactionSource = interaction)
                                 .padding(horizontal = 6.dp),
                         ) {
                             Box(
                                 Modifier
-                                    .height(46.dp)
-                                    .width(82.dp)
+                                    .height(48.dp)
+                                    .width(86.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(palette.cardTop),
                             ) {
                                 if (thumb != null) {
                                     Image(thumb, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                 } else {
-                                    Text("▶", color = palette.textSecondary, fontSize = 16.sp, modifier = Modifier.align(Alignment.Center))
+                                    Text("▶", color = Color.White, fontSize = 18.sp, modifier = Modifier.align(Alignment.Center))
                                 }
                             }
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(
-                                    video.title,
-                                    color = palette.textPrimary,
-                                    fontSize = 13.sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                Text(video.title, style = mediaTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     listOf(video.author, YouTubeAgo(video.published)).filter { it.isNotBlank() }.joinToString(" · "),
-                                    color = palette.textSecondary,
-                                    fontSize = 10.sp,
+                                    style = mediaSubtitle.copy(fontSize = 10.sp),
                                     maxLines = 1,
                                 )
                             }
@@ -193,19 +218,20 @@ private fun YouTubeAgo(millis: Long): String = ru.azik.mytvlauncher.data.YouTube
 fun MoviesWidget(
     title: String,
     sourcePill: String,
+    dotColor: Color,
     movies: List<MovieItem>,
     modifier: Modifier = Modifier,
     onClick: (MovieItem) -> Unit,
 ) {
     val palette = LocalTvPalette.current
     val context = LocalContext.current
-    MediaCard(modifier, 1f) {
+    MediaCard(modifier) {
         Column(Modifier.fillMaxSize()) {
-            CardHeader(title, sourcePill, accent = false)
+            CardHeader(title, sourcePill, dotColor = dotColor)
             Spacer(Modifier.height(12.dp))
             if (movies.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Нет данных — проверьте сеть", color = palette.textSecondary, fontSize = 13.sp)
+                    Text("Нет данных — проверьте сеть", style = mediaSubtitle)
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
@@ -234,48 +260,44 @@ fun MoviesWidget(
                                     .fillMaxWidth()
                                     .weight(1f)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(palette.cardTop, palette.cardBottom)
-                                        )
-                                    ),
+                                    .background(Brush.verticalGradient(listOf(palette.cardTop, palette.cardBottom))),
                             ) {
                                 if (poster != null) {
                                     Image(poster, contentDescription = movie.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                } else {
-                                    Text(
-                                        movie.title,
-                                        color = palette.textPrimary,
-                                        fontSize = 11.sp,
-                                        maxLines = 4,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.align(Alignment.Center).padding(6.dp),
-                                    )
                                 }
+                                BottomScrim(Modifier.align(Alignment.BottomCenter))
                                 if (movie.rating.isNotBlank()) {
                                     Text(
                                         "★ ${movie.rating}",
                                         color = Color(0xFFFFD166),
-                                        fontSize = 10.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
+                                        style = TextStyle(shadow = mediaShadow),
                                         modifier = Modifier
                                             .align(Alignment.TopStart)
                                             .padding(4.dp)
                                             .clip(RoundedCornerShape(50))
-                                            .background(Color(0x99000000))
+                                            .background(Color(0xB3000000))
                                             .padding(horizontal = 6.dp, vertical = 2.dp),
                                     )
                                 }
+                                Text(
+                                    movie.title,
+                                    style = mediaTitle,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                                )
                             }
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                movie.title,
-                                color = palette.textPrimary,
-                                fontSize = 10.sp,
+                                movie.subtitle,
+                                style = mediaSubtitle.copy(fontSize = 10.sp),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Text(movie.subtitle, color = palette.textSecondary, fontSize = 9.sp)
                         }
                     }
                 }
@@ -290,12 +312,12 @@ fun MoviesWidget(
 fun ChannelsWidget(
     channels: List<ChannelTile>,
     modifier: Modifier = Modifier,
-    onClick: () -> Unit,
+    onChannel: (ChannelTile) -> Unit,
 ) {
     val palette = LocalTvPalette.current
-    MediaCard(modifier, 1f) {
+    MediaCard(modifier) {
         Column(Modifier.fillMaxSize()) {
-            CardHeader("Витрина ТВ", "${channels.size} каналов", accent = false)
+            CardHeader("Витрина ТВ", "${channels.size} каналов", dotColor = Color(0xFF3DD68C))
             Spacer(Modifier.height(12.dp))
             for (row in channels.chunked(3)) {
                 Row(
@@ -305,38 +327,50 @@ fun ChannelsWidget(
                     row.forEach { channel ->
                         val interaction = remember { MutableInteractionSource() }
                         val focused by interaction.collectIsFocusedAsState()
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
+                        Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(Color(channel.color).copy(alpha = if (focused) 0.95f else 0.75f))
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color(channel.color).copy(alpha = if (focused) 1f else 0.85f),
+                                            Color(channel.color).copy(alpha = if (focused) 0.75f else 0.55f),
+                                        )
+                                    )
+                                )
                                 .border(
                                     width = if (focused) 3.dp else 0.dp,
                                     color = if (focused) palette.focus else Color.Transparent,
                                     shape = RoundedCornerShape(16.dp),
                                 )
-                                .clickable(interactionSource = interaction, indication = null) { onClick() }
-                                .focusable(interactionSource = interaction)
-                                .padding(4.dp),
+                                .clickable(interactionSource = interaction, indication = null) { onChannel(channel) }
+                                .focusable(interactionSource = interaction),
                         ) {
-                            Text(channel.emoji, fontSize = 22.sp)
-                            Text(
-                                channel.name,
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                Text(channel.emoji, fontSize = 26.sp)
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    channel.name,
+                                    style = TextStyle(
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        shadow = mediaShadow,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 4.dp),
+                                )
+                            }
                         }
                     }
-                    // добиваем ряд пустышками, чтобы плитки не растягивались
-                    repeat(3 - row.size) {
-                        Spacer(Modifier.weight(1f))
-                    }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
                 Spacer(Modifier.height(8.dp))
             }

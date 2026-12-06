@@ -349,8 +349,9 @@ private fun HomeContent(
                     }
                 }
 
-                // Три одинаковых квадрата: голос, сеть, настройки
-                SquareChip(LauncherIcons.Mic) {
+                // Три одинаковых квадрата: голос, сеть, настройки (прозрачность — как у иконок плиток)
+                val chipAlpha = prefs.iconOpacity.coerceIn(0.10f, 1f)
+                SquareChip(LauncherIcons.Mic, alpha = chipAlpha) {
                     startVoice(context, voiceController, onToast) { query ->
                         voiceQuery = query
                         val available = SearchDispatcher.available(context)
@@ -368,11 +369,12 @@ private fun HomeContent(
                 SquareChip(
                     icon = if (network.kind == NetworkKind.ETHERNET) LauncherIcons.Cable else LauncherIcons.Wifi,
                     tint = if (network.kind == NetworkKind.ETHERNET) palette.accentAlt else palette.textPrimary,
+                    alpha = chipAlpha,
                 ) { onOpenWifi() }
                 Spacer(Modifier.width(12.dp))
-                SquareChip(LauncherIcons.Gear, tint = palette.textPrimary) { showSettings = true }
+                SquareChip(LauncherIcons.Gear, tint = palette.textPrimary, alpha = chipAlpha) { showSettings = true }
                 Spacer(Modifier.width(12.dp))
-                SquareChip(LauncherIcons.Power, tint = palette.down) {
+                SquareChip(LauncherIcons.Power, tint = palette.down, alpha = chipAlpha) {
                     if (ShellActions.powerOff()) {
                         onToast("Выключаю приставку…")
                     } else {
@@ -380,7 +382,7 @@ private fun HomeContent(
                     }
                 }
                 Spacer(Modifier.width(12.dp))
-                SquareChip(LauncherIcons.Reboot, tint = palette.accent) {
+                SquareChip(LauncherIcons.Reboot, tint = palette.accent, alpha = chipAlpha) {
                     if (ShellActions.reboot()) {
                         onToast("Перезагружаю…")
                     } else {
@@ -407,13 +409,14 @@ private fun HomeContent(
                                 "weather" -> WeatherWidget(weather, Modifier.fillMaxSize())
                                 "crypto" -> CryptoWidget(crypto, Modifier.fillMaxSize())
                                 "sport" -> SportsWidget(sports, Modifier.fillMaxSize())
-                                "youtube" -> YouTubeWidget(videos, Modifier.fillMaxSize()) { video ->
-                                    ChannelsProvider.openVideo(context, video.id)
+                                "youtube" -> YouTubeWidget(videos, Modifier.fillMaxSize()) {
+                                    ChannelsProvider.openSmartTube(context)
                                 }
                                 "movies_seena", "movies_alpac" -> MoviesWidget(
                                     title = MoviesProvider.titleFor(id),
                                     sourcePill = if (prefs.tmdbToken.isNotBlank()) "TMDB" else "TVMaze",
-                                    movies = movies,
+                                    dotColor = if (id == "movies_alpac") Color(0xFFFFB020) else Color(0xFFFF4D8D),
+                                    movies = if (id == "movies_alpac") movies.sortedByDescending { it.rating.toFloatOrNull() ?: 0f } else movies,
                                     modifier = Modifier.fillMaxSize(),
                                 ) { movie ->
                                     ChannelsProvider.openMovie(
@@ -426,7 +429,7 @@ private fun HomeContent(
                                 "channels" -> ChannelsWidget(
                                     channels = ChannelsProvider.tiles,
                                     modifier = Modifier.fillMaxSize(),
-                                ) { ChannelsProvider.open(context) }
+                                ) { channel -> ChannelsProvider.openChannel(context, channel.name) }
                             }
                         }
                     }
@@ -460,6 +463,7 @@ private fun HomeContent(
                         showLabel = false,
                         highlight = moving,
                         backgroundAlpha = prefs.iconOpacity.coerceIn(0.10f, 1f),
+                        iconAlpha = prefs.iconOpacity.coerceIn(0.10f, 1f),
                         onClick = { onOpenApp(entry) },
                         onLongClick = { menuEntry = entry },
                         modifier = Modifier
@@ -627,6 +631,7 @@ private fun SquareChip(
     icon: ImageVector,
     tint: Color? = null,
     circle: Boolean = false,
+    alpha: Float = 1f,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -649,7 +654,7 @@ private fun SquareChip(
                     imageVector = icon,
                     contentDescription = null,
                     tint = color,
-                    modifier = Modifier.size(30.dp),
+                    modifier = Modifier.size(30.dp).alpha(alpha),
                 )
             }
         }
@@ -660,7 +665,7 @@ private fun SquareChip(
                     imageVector = icon,
                     contentDescription = null,
                     tint = color,
-                    modifier = Modifier.size(30.dp),
+                    modifier = Modifier.size(30.dp).alpha(alpha),
                 )
             }
         }

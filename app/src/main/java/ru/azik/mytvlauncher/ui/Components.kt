@@ -42,6 +42,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
@@ -179,6 +180,8 @@ fun AppTile(
     highlight: Boolean = false,
     /** Прозрачность подложки плитки; иконка и подпись остаются непрозрачными. */
     backgroundAlpha: Float = 1f,
+    /** Прозрачность самого логотипа и подписи (фон регулируется отдельно). */
+    iconAlpha: Float = 1f,
 ) {
     val context = LocalContext.current
     val palette = LocalTvPalette.current
@@ -270,19 +273,19 @@ fun AppTile(
                     bitmap = roundIcon.image,
                     contentDescription = title,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().alpha(iconAlpha),
                 )
 
                 vector != null -> Icon(
                     imageVector = vector,
                     contentDescription = title,
                     tint = palette.textPrimary,
-                    modifier = Modifier.fillMaxSize(0.46f),
+                    modifier = Modifier.fillMaxSize(0.46f).alpha(iconAlpha),
                 )
 
                 else -> Text(
                     text = title.take(1),
-                    color = palette.textPrimary,
+                    color = palette.textPrimary.copy(alpha = iconAlpha),
                     fontSize = if (compact) 30.sp else 40.sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -299,7 +302,8 @@ fun AppTile(
             Spacer(Modifier.height(8.dp))
             Text(
                 text = title,
-                color = if (focused) palette.textPrimary else palette.textSecondary.copy(alpha = 0.85f),
+                color = (if (focused) palette.textPrimary else palette.textSecondary.copy(alpha = 0.85f))
+                    .copy(alpha = iconAlpha),
                 fontSize = labelSize,
                 fontWeight = if (labelBold) FontWeight.Bold else if (focused) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
