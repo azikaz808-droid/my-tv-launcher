@@ -78,7 +78,7 @@ class VoiceSearchController(private val context: Context) {
         onPartialCb = onPartial
         onResultCb = onResult
         onFailedCb = onFailed
-        retryLeft = 1
+        retryLeft = if (remoteStart) 3 else 1
         this.remoteStart = remoteStart
         listen()
     }
@@ -215,9 +215,11 @@ class VoiceSearchController(private val context: Context) {
         val record = openRecording()
         heldRecord = record
         Log.i(TAG, "holding AudioRecord while starting recognizer: ${record != null}")
-        main.postDelayed({ startListeningSafe(speech, intent) }, 120)
-        // Страховка: если колбэк onReadyForSpeech так и не придёт, вход не утечёт.
-        main.postDelayed({ releaseHeldRecord("timeout") }, 8_000)
+        main.postDelayed({ startListeningSafe(speech, intent) }, 250)
+        // Держим вход открытым ВСЮ сессию: на этой прошивке аудио-тракт засыпает,
+        // и без нашего открытого AudioRecord распознаватель получает тишину.
+        // Отпускаем только когда речь закончилась/пришёл результат или ошибка.
+        main.postDelayed({ releaseHeldRecord("timeout") }, 15_000)
     }
 
     private fun startListeningSafe(speech: SpeechRecognizer, intent: Intent) {
@@ -346,9 +348,10 @@ class VoiceSearchController(private val context: Context) {
 
         override fun onReadyForSpeech(params: Bundle?) {
             isListening = true
-            // Система официально взяла микрофон — только теперь отпускаем наш
-            // параллельно открытый AudioRecord, который «держал» вход живым.
-            releaseHeldRecord("readyForSpeech")
+            // Специально НЕ отпускаем наш AudioRecord: на этой прошивке при
+            // освобождении входа распознаватель теряет звук. Держим до
+            // onEndOfSpeech / результата / ошибки.
+            Log.i(TAG, "readyForSpeech, holding mic=${heldRecord != null}")
         }
 
         override fun onBeginningOfSpeech() = Unit
@@ -359,6 +362,7 @@ class VoiceSearchController(private val context: Context) {
 
         override fun onEndOfSpeech() {
             isListening = false
+            releaseHeldRecord("endOfSpeech")
         }
 
         override fun onError(error: Int) {
@@ -369,6 +373,7 @@ class VoiceSearchController(private val context: Context) {
                 error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
             if (recoverable && retryLeft > 0) {
                 retryLeft--
+                Log.i(TAG, "retry after error=$error, left=$retryLeft")
                 // Небольшая пауза: сервис должен освободить микрофон после ошибки.
                 main.postDelayed({ runCatching { listen() } }, 350)
                 return

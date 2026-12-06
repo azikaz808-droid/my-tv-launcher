@@ -184,7 +184,7 @@ class MainActivity : ComponentActivity() {
                         // Инжектированное нажатие (deviceId < 0) — это наш
                         // voice_button.sh: идём путём экранной кнопки, без
                         // «пультовой» задержки и режима связи.
-                        voiceFromRemote = event.deviceId >= 0
+                        voiceFromRemote = true // и инъекция, и реальная кнопка: держим микрофон открытым
             // Инжекция (deviceId=-1) и настоящая кнопка пульта: аудио-тракт
             // переключается не мгновенно, даём системе 900 мс.
             voiceSettleMs = 900
