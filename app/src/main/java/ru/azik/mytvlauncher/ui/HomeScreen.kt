@@ -215,10 +215,22 @@ private fun HomeContent(
         )
     }
 
-    // Кнопка микрофона/поиска на пульте перехватывается в MainActivity
-    // и дергает тот же оверлей «Слушаю…», что и микрофон в верхней панели.
+    // Кнопка микрофона/поиска на пульте перехватывается в MainActivity/AssistantActivity
+    // и дергает тот же оверлей «Слушаю…», что и микрофон в верхней панели. После ASSIST-
+    // интента окно ещё не активно: ждём RESUMED и даём системе 400 мс, чтобы наша
+    // Activity стала владельцем аудио-фокуса, иначе SpeechRecognizer стартует вхолостую
+    // и микрофон «не слышит» (баг 2.6.12).
+    val voiceLifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(voiceTrigger) {
-        if (voiceTrigger > 0 && !voiceVisible) beginVoice()
+        if (voiceTrigger > 0 && !voiceVisible) {
+            var waited = 0
+            while (voiceLifecycleOwner.lifecycle.currentState != Lifecycle.State.RESUMED && waited < 2_000) {
+                delay(100)
+                waited += 100
+            }
+            delay(400)
+            if (!voiceVisible) beginVoice()
+        }
     }
 
     val allTiles = remember(allEntries, extraKeys) {

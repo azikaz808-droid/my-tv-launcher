@@ -19,6 +19,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.util.Log
 
 /**
  * Обёртка над SpeechRecognizer: слушает микрофон, отдаёт промежуточный и финальный текст.
@@ -138,6 +139,7 @@ class VoiceSearchController(private val context: Context) {
         }
 
         requestAudioFocus()
+        Log.i(TAG, "audioFocus granted=$hasAudioFocus mode=${audioManager?.mode}")
 
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -157,11 +159,15 @@ class VoiceSearchController(private val context: Context) {
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 800L)
         }
 
-        val res = runCatching { speech.startListening(intent) }
-        if (res.isFailure) {
-            abandonAudioFocus()
-            onFailedCb?.invoke("Микрофон недоступен")
-        }
+        // Фокус только что захвачен: даём системе 150 мс переключить маршрут звука
+        // на микрофон пульта, иначе первый пакет аудио теряется и приходит NO_SPEECH.
+        main.postDelayed({
+            val res = runCatching { speech.startListening(intent) }
+            if (res.isFailure) {
+                abandonAudioFocus()
+                onFailedCb?.invoke("Микрофон недоступен")
+            }
+        }, 150)
     }
 
     /**
@@ -170,13 +176,17 @@ class VoiceSearchController(private val context: Context) {
      */
     private fun requestAudioFocus() {
         val am = audioManager ?: return
-        if (hasAudioFocus) return
+        if (hasAudioFocus) {
+            // Фокус уже наш: после прошлого сеанса прошивка могла вернуть MODE_NORMAL.
+            runCatching { am.mode = AudioManager.MODE_IN_COMMUNICATION }
+            return
+        }
         // Переводим звук в режим связи: ТВ-прошивки только в нём отдают вход
         // микрофона пульта приложению, а не системному ассистенту.
         runCatching {
             previousAudioMode = am.mode
             am.mode = AudioManager.MODE_IN_COMMUNICATION
-        }
+        }.onFailure { Log.w(TAG, "MODE_IN_COMMUNICATION failed: ${it.message}") }
         hasAudioFocus = if (Build.VERSION.SDK_INT >= 26) {
             val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
                 .setAudioAttributes(
@@ -308,6 +318,8 @@ class VoiceSearchController(private val context: Context) {
     }
 
     private companion object {
+        const val TAG = "VoiceSearch"
+
         /** Скрытый, но поддерживаемый Katniss параметр источника звука. */
         const val EXTRA_AUDIO_SOURCE = "android.speech.extra.AUDIO_SOURCE"
     }

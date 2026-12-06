@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Голосовой поиск: запись с микрофона через SpeechRecognizer. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Микрофон пульта отдаётся приложению только в режиме MODE_IN_COMMUNICATION. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.READ_TV_LISTINGS" />
     <!-- Видимость всех установленных приложений (в т.ч. «Витрина ТВ»). -->
     <uses-permission

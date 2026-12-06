@@ -2,7 +2,9 @@ package ru.azik.mytvlauncher
 
 import android.app.Activity
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Bundle
+import android.util.Log
 
 /**
  * Прозрачная активность-ассистент.
@@ -16,6 +18,17 @@ class AssistantActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Системный ассистент/голосовой поиск мог оставить аудио-фокус у себя.
+        // Сбрасываем его ДО запуска лаунчера, иначе наш SpeechRecognizer стартует
+        // без маршрута на микрофон пульта и первый кадр речи теряется (баг 2.6.12).
+        runCatching {
+            val am = getSystemService(AUDIO_SERVICE) as AudioManager
+            @Suppress("DEPRECATION")
+            am.abandonAudioFocus(null)
+            Log.i("AssistantActivity", "audio focus released before launcher start, mode=${am.mode}")
+        }
+
         startActivity(
             Intent(this, MainActivity::class.java).apply {
                 addFlags(
