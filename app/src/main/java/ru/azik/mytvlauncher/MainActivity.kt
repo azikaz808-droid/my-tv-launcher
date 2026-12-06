@@ -9,6 +9,9 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -23,6 +26,13 @@ import ru.azik.mytvlauncher.web.RemoteServer
 class MainActivity : ComponentActivity() {
 
     private var server: RemoteServer? = null
+
+    /**
+     * Сигнал «нажата кнопка микрофона/поиска на пульте».
+     * Меняется из dispatchKeyEvent, HomeScreen подхватывает его через LaunchedEffect
+     * и открывает наш оверлей «Слушаю…» вместо системного Google-ассистента.
+     */
+    private var voiceTrigger by mutableIntStateOf(0)
     private val watchdogHandler = Handler(Looper.getMainLooper())
     private val watchdog = object : Runnable {
         override fun run() {
@@ -108,9 +118,26 @@ class MainActivity : ComponentActivity() {
                     },
                     onToast = { message -> toast(message) },
                     onOpenWifi = { openWifiSettings() },
+                    voiceTrigger = voiceTrigger,
                 )
             }
         }
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val code = event.keyCode
+        val voiceKey = code == android.view.KeyEvent.KEYCODE_SEARCH ||
+            code == android.view.KeyEvent.KEYCODE_ASSIST ||
+            code == android.view.KeyEvent.KEYCODE_VOICE_ASSIST
+        if (voiceKey) {
+            when (event.action) {
+                android.view.KeyEvent.ACTION_DOWN -> {
+                    if (event.repeatCount == 0) voiceTrigger++
+                }
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

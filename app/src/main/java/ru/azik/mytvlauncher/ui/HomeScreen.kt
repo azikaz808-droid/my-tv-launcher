@@ -127,6 +127,7 @@ fun HomeScreen(
     onLaunchIntent: (Intent) -> Unit,
     onToast: (String) -> Unit,
     onOpenWifi: () -> Unit,
+    voiceTrigger: Int = 0,
 ) {
     val context = LocalContext.current
     var themeId by remember { mutableStateOf(readPrefs(context).theme) }
@@ -138,6 +139,7 @@ fun HomeScreen(
             onToast = onToast,
             onOpenWifi = onOpenWifi,
             onThemeChange = { themeId = it },
+            voiceTrigger = voiceTrigger,
         )
     }
 }
@@ -150,6 +152,7 @@ private fun HomeContent(
     onToast: (String) -> Unit,
     onOpenWifi: () -> Unit,
     onThemeChange: (String) -> Unit,
+    voiceTrigger: Int = 0,
 ) {
     val context = LocalContext.current
     val palette = LocalTvPalette.current
@@ -210,6 +213,12 @@ private fun HomeContent(
                 voiceError = message
             }
         )
+    }
+
+    // Кнопка микрофона/поиска на пульте перехватывается в MainActivity
+    // и дергает тот же оверлей «Слушаю…», что и микрофон в верхней панели.
+    LaunchedEffect(voiceTrigger) {
+        if (voiceTrigger > 0 && !voiceVisible) beginVoice()
     }
 
     val allTiles = remember(allEntries, extraKeys) {
