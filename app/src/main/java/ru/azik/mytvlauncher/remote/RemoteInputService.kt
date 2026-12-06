@@ -16,8 +16,12 @@ import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.Intent
+import ru.azik.mytvlauncher.MainActivity
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -58,8 +62,12 @@ class RemoteInputService : AccessibilityService() {
             instance = this
             lastError = ""
             ready = true
+            // Фильтр клавиш: физическая кнопка пульта (Google/поиск) приходит сюда
+            // раньше системного ассистента и приложений.
+            serviceInfo = serviceInfo?.apply {
+                flags = flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+            }
             attachPointer()
-            move(0, 0)
             Log.i(TAG, "connected ${screenW.toInt()}x${screenH.toInt()}")
         } catch (t: Throwable) {
             lastError = "connect: ${t.javaClass.simpleName}: ${t.message}"
@@ -104,6 +112,7 @@ class RemoteInputService : AccessibilityService() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply { gravity = Gravity.TOP or Gravity.START }
+        view.visibility = View.GONE
         runCatching {
             windowManager?.addView(view, layout)
             pointer = view
@@ -287,6 +296,41 @@ class RemoteInputService : AccessibilityService() {
         append("}")
     }
 
+    /**
+     * Фильтр физических клавиш. Сюда приходят нажатия с пульта раньше, чем их
+     * увидит система (роль ассистента прошивкой игнорируется, а сам Google
+     * отключён) — поэтому именно здесь ловим кнопку микрофона/поиска.
+     *
+     * Все коды пишем в logcat с тегом KeyCapture: по логу легко найти
+     * нестандартный код пульта и закрепить его в VOICE_KEYS.
+     */
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            Log.d(TAG_KEY, "KeyCode: ${event.keyCode} scan=${event.scanCode} repeat=${event.repeatCount}")
+            if (event.keyCode in VOICE_KEYS) {
+                openVoiceSearch()
+                return true
+            }
+        }
+        return super.onKeyEvent(event)
+    }
+
+    /** Открываем лаунчер с флагом «голос» — там покажется наш оверлей «Слушаю…». */
+    private fun openVoiceSearch() {
+        runCatching {
+            startActivity(
+                Intent(this, MainActivity::class.java).apply {
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    )
+                    putExtra(MainActivity.EXTRA_VOICE_ASSIST, true)
+                }
+            )
+        }.onFailure { Log.w(TAG_KEY, "openVoiceSearch failed: ${it.message}") }
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
 
     override fun onInterrupt() = Unit
@@ -324,6 +368,15 @@ class RemoteInputService : AccessibilityService() {
 
     companion object {
         private const val TAG = "RemoteInputService"
+        private const val TAG_KEY = "KeyCapture"
+
+        /** Коды «голосовой» кнопки: SEARCH 84, ASSIST 219, VOICE_ASSIST 231, HEADSETHOOK 79. */
+        private val VOICE_KEYS = setOf(
+            KeyEvent.KEYCODE_SEARCH,
+            KeyEvent.KEYCODE_ASSIST,
+            KeyEvent.KEYCODE_VOICE_ASSIST,
+            KeyEvent.KEYCODE_HEADSETHOOK,
+        )
 
         @Volatile
         var instance: RemoteInputService? = null
