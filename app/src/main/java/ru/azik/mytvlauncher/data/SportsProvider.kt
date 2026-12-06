@@ -60,6 +60,14 @@ object SportsProvider {
     private const val FM_UA =
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36"
 
+    /**
+     * FotMob регулярно меняет секрет подписи `x-mas` (после этого API отвечает 401).
+     * Чтобы не тратить по 3 запроса на каждое обновление виджета, помним момент
+     * последней неудачи и полчаса ходим сразу в Flashscore.
+     */
+    private const val FM_RETRY_MS = 30 * 60_000L
+    @Volatile private var fmFailedAt = 0L
+
     // ---------- Flashscore ----------
     private const val FSIGN = "SW9D1eZo"
     private const val BASE = "https://local-global.flashscore.ninja/2/x/feed/"
@@ -175,7 +183,10 @@ object SportsProvider {
     }
 
     private fun fotMobFootball(now: Long): List<SportEvent>? {
+        val wall = System.currentTimeMillis()
+        if (wall - fmFailedAt < FM_RETRY_MS) return null
         val result = ArrayList<SportEvent>()
+        var failed = false
         for (offsetDays in 0..2) {
             val date = dayKey(now + offsetDays * 24L * 60 * 60_000L)
             val url = FM_BASE + date
@@ -187,10 +198,15 @@ object SportsProvider {
                     "Referer" to "https://www.fotmob.com/",
                     "x-mas" to fotMobToken(url),
                 ),
-            ) ?: continue
+            )
+            if (body == null) {
+                failed = true
+                continue
+            }
             parseFotMob(body)?.let { result += it }
             if (result.size >= MAX_EVENTS) break
         }
+        if (failed && result.isEmpty()) fmFailedAt = wall
         return result.ifEmpty { null }
     }
 

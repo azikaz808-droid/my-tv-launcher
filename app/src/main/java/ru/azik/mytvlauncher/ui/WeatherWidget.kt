@@ -106,6 +106,7 @@ fun WeatherWidget(
     val scene = PALETTES[kind] ?: PALETTES.getValue(WeatherKind.CLOUDS)
     val days = info?.days.orEmpty().take(7)
     val palette = LocalTvPalette.current
+    val onScene = if (palette.isLight) palette.textPrimary else Color(0xFFF4F8FD)
 
     Box(
         modifier = modifier
@@ -130,14 +131,14 @@ fun WeatherWidget(
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = "Смоленск",
-                    color = Color(0xFFF3F8FF),
+                    color = onScene,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
                     text = "${info?.symbol ?: "☁"} ${info?.description ?: "нет данных"}",
-                    color = Color(0xE6EAF2FA),
+                    color = palette.textPrimary.copy(alpha = 0.86f),
                     fontSize = 12.sp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
@@ -151,7 +152,7 @@ fun WeatherWidget(
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     text = if (info == null) "—" else "${info.temp}°",
-                    color = Color(0xFFFDFEFF),
+                    color = onScene,
                     fontSize = 58.sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -159,12 +160,12 @@ fun WeatherWidget(
                 Column(Modifier.padding(bottom = 10.dp)) {
                     Text(
                         text = "ОЩУЩАЕТСЯ",
-                        color = Color(0x99EAF2FA),
+                        color = onScene.copy(alpha = 0.62f),
                         fontSize = 9.sp,
                     )
                     Text(
                         text = if (info == null) "—" else "${info.feelsLike}°",
-                        color = Color(0xFFFDFEFF),
+                        color = onScene,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Medium,
                     )
@@ -206,6 +207,7 @@ fun WeatherWidget(
 @Composable
 private fun DayColumn(day: DayForecast, highlight: Boolean) {
     val palette = LocalTvPalette.current
+    val onScene = if (palette.isLight) palette.textPrimary else Color(0xFFF4F8FD)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
@@ -216,26 +218,28 @@ private fun DayColumn(day: DayForecast, highlight: Boolean) {
     ) {
         Text(
             text = if (highlight) "сегодня" else day.label,
-            color = if (highlight) palette.accentAlt else Color(0xCCEAF2FA),
+            color = if (highlight) palette.accentAlt else onScene.copy(alpha = 0.8f),
             fontSize = 10.sp,
         )
         Text(text = day.symbol, fontSize = 18.sp)
         Text(
             text = "${day.tMax}°",
-            color = Color(0xFFFDFEFF),
+            color = onScene,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
         )
-        Text(text = "${day.tMin}°", color = Color(0x99EAF2FA), fontSize = 10.sp)
+        Text(text = "${day.tMin}°", color = onScene.copy(alpha = 0.62f), fontSize = 10.sp)
     }
 }
 
 @Composable
 private fun Metric(icon: String, label: String, value: String) {
+    val palette = LocalTvPalette.current
+    val onScene = if (palette.isLight) palette.textPrimary else Color(0xFFF4F8FD)
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(vertical = 7.dp)) {
         Text(text = icon, fontSize = 12.sp)
-        Text(text = value, color = Color(0xFFFDFEFF), fontSize = 12.sp, fontWeight = FontWeight.Medium)
-        Text(text = label, color = Color(0x8FEAF2FA), fontSize = 8.sp)
+        Text(text = value, color = onScene, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(text = label, color = onScene.copy(alpha = 0.55f), fontSize = 8.sp)
     }
 }
 
