@@ -34,6 +34,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Чтение локальных подборок Android TV (Watch Next) от Seena/Alpac:
+        // без READ_TV_LISTINGS TvProvider не отдаёт постеры и intent-ссылки.
+        if (android.os.Build.VERSION.SDK_INT >= 23 &&
+            checkSelfPermission("android.permission.READ_TV_LISTINGS") !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf("android.permission.READ_TV_LISTINGS"), 41)
+        }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())

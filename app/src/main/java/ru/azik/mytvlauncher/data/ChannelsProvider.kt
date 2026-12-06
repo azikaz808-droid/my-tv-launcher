@@ -172,6 +172,42 @@ object ChannelsProvider {
         }
     }
 
+    /**
+     * Запуск фильма по нативной ссылке из Watch Next (TvProvider).
+     *
+     * Seena и Alpac публикуют в `content://android.media.tv/preview_program` готовый
+     * intent_uri (`seena://movie/<id>/movie`, `alpac://title/movie/<id>`) — это и есть
+     * штатная интеграция Android TV: клик приводит сразу в карточку фильма.
+     * Если ссылка не открылась — ищем по названию, затем просто открываем приложение.
+     */
+    fun openListing(
+        context: Context,
+        packageName: String,
+        intentUri: String,
+        title: String,
+    ) {
+        val parsed = runCatching { Intent.parseUri(intentUri, 0) }.getOrNull()
+        if (parsed != null) {
+            parsed.setPackage(packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { context.startActivity(parsed) }.isSuccess) return
+        }
+
+        if (title.isNotBlank()) {
+            val search = Intent(Intent.ACTION_SEARCH).apply {
+                setPackage(packageName)
+                putExtra("query", title)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (runCatching { context.startActivity(search) }.isSuccess) return
+        }
+
+        if (openApp(context, packageName)) {
+            Toast.makeText(context, "Открываю «$title»", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(context, "Приложение не установлено", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun packageFor(widgetId: String): String = when (widgetId) {
         "movies_seena" -> "com.seena.app"
         "movies_alpac" -> "cc.alcopa.tv"

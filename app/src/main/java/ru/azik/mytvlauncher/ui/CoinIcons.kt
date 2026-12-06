@@ -111,7 +111,8 @@ object RemoteCoinIcons {
                 }
             }
             val bytes = runCatching { download(url) }.getOrNull() ?: return@withContext null
-            file.writeBytes(bytes)
+            // Ключ кэша может содержать «/», поэтому запись не должна ронять приложение.
+            runCatching { file.writeBytes(bytes) }.onFailure { return@withContext null }
             decode(file)?.also { memory[symbol] = it }
         }
 

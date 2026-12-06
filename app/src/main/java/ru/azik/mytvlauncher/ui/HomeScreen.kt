@@ -72,6 +72,7 @@ import ru.azik.mytvlauncher.data.ShellActions
 import ru.azik.mytvlauncher.data.SportsProvider
 import ru.azik.mytvlauncher.data.SportsSnapshot
 import ru.azik.mytvlauncher.data.TilePrefs
+import ru.azik.mytvlauncher.data.TvListingsProvider
 import ru.azik.mytvlauncher.data.WallpaperProvider
 import ru.azik.mytvlauncher.data.WeatherInfo
 import ru.azik.mytvlauncher.data.WeatherProvider
@@ -170,6 +171,10 @@ private fun HomeContent(
     var videos by remember { mutableStateOf(YouTubeProvider.cached(context)) }
     var movies by remember { mutableStateOf(MoviesProvider.cached(context, "new")) }
     var topMovies by remember { mutableStateOf(MoviesProvider.cached(context, "top")) }
+    // Нативные подборки Android TV (Watch Next): Seena и Alpac сами публикуют
+    // постеры и готовые intent-ссылки в TvProvider.
+    var seenaTv by remember { mutableStateOf(TvListingsProvider.cached(context, "com.seena.app") ?: emptyList()) }
+    var alpacTv by remember { mutableStateOf(TvListingsProvider.cached(context, "cc.alcopa.tv") ?: emptyList()) }
     var now by remember { mutableStateOf(Date()) }
     var showAllApps by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -302,6 +307,11 @@ private fun HomeContent(
                 ?.let { movies = it }
             withContext(Dispatchers.IO) { MoviesProvider.fetch(context, prefs.tmdbToken, "top") }
                 ?.let { topMovies = it }
+            // Основной источник — нативные подборки Watch Next (если выдано READ_TV_LISTINGS).
+            withContext(Dispatchers.IO) { TvListingsProvider.load(context, "com.seena.app") }
+                .takeIf { it.isNotEmpty() }?.let { seenaTv = it }
+            withContext(Dispatchers.IO) { TvListingsProvider.load(context, "cc.alcopa.tv") }
+                .takeIf { it.isNotEmpty() }?.let { alpacTv = it }
         }
     }
 
@@ -431,20 +441,53 @@ private fun HomeContent(
                                 "youtube" -> YouTubeWidget(videos, Modifier.fillMaxSize()) { video ->
                                     ChannelsProvider.openSmartTubeVideo(context, video.id)
                                 }
-                                "movies_seena", "movies_alpac" -> MoviesWidget(
-                                    title = MoviesProvider.titleFor(id),
-                                    sourcePill = if (prefs.tmdbToken.isNotBlank()) "TMDB" else "TVMaze",
-                                    dotColor = if (id == "movies_alpac") Color(0xFFFFB020) else Color(0xFFFF4D8D),
-                                    movies = if (id == "movies_alpac") topMovies else movies,
-                                    modifier = Modifier.fillMaxSize(),
-                                ) { movie ->
-                                    ChannelsProvider.openMovie(
-                                        context = context,
-                                        movieId = movie.id,
-                                        packageName = MoviesProvider.packageFor(id),
-                                        source = prefs.tmdbToken.isNotBlank(),
-                                        title = movie.title,
-                                    )
+                                "movies_seena", "movies_alpac" -> {
+                                    val isAlpac = id == "movies_alpac"
+                                    val packageName = MoviesProvider.packageFor(id)
+                                    val nativeListings = if (isAlpac) alpacTv else seenaTv
+                                    val accent = if (isAlpac) Color(0xFFFFB020) else Color(0xFFFF4D8D)
+                                    val cards = if (nativeListings.isNotEmpty()) {
+                                        nativeListings.map { listing ->
+                                            MovieCard(
+                                                title = listing.title,
+                                                poster = listing.poster,
+                                                intentUri = listing.intentUri,
+                                            )
+                                        }
+                                    } else {
+                                        (if (isAlpac) topMovies else movies).map { movie ->
+                                            MovieCard(
+                                                title = movie.title,
+                                                poster = movie.poster,
+                                                rating = movie.rating,
+                                                id = movie.id,
+                                            )
+                                        }
+                                    }
+                                    MoviesWidget(
+                                        title = if (isAlpac) "ALPAC" else "Seena",
+                                        pill = if (nativeListings.isNotEmpty()) "Watch Next" else "TMDB/TVMaze",
+                                        accent = accent,
+                                        cards = cards,
+                                        modifier = Modifier.fillMaxSize(),
+                                    ) { card ->
+                                        if (card.intentUri.isNotBlank()) {
+                                            ChannelsProvider.openListing(
+                                                context = context,
+                                                packageName = packageName,
+                                                intentUri = card.intentUri,
+                                                title = card.title,
+                                            )
+                                        } else {
+                                            ChannelsProvider.openMovie(
+                                                context = context,
+                                                movieId = card.id,
+                                                packageName = packageName,
+                                                source = prefs.tmdbToken.isNotBlank(),
+                                                title = card.title,
+                                            )
+                                        }
+                                    }
                                 }
                                 "channels" -> ChannelsWidget(
                                     channels = ChannelsProvider.tiles,

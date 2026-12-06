@@ -5,6 +5,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.MediaRecorder
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -18,10 +23,15 @@ import android.speech.SpeechRecognizer
  *
  * Важные детали для Android TV (проверено на X96, сервис распознавания — katniss):
  *  • SpeechRecognizer переиспользуется, а не создаётся заново на каждое нажатие;
+ *  • перед стартом забираем аудио-фокус (AUDIOFOCUS_GAIN_TRANSIENT): без него
+ *    система не переключает вход на микрофон пульта, и сервис получает тишину
+ *    (ERROR_NO_MATCH / ERROR_SPEECH_TIMEOUT);
+ *  • передаём EXTRA_AUDIO_SOURCE = VOICE_RECOGNITION — тот же источник, что у
+ *    штатного голосового поиска, с шумоподавлением;
  *  • в интент добавлены толерантные таймауты тишины — иначе на пульте
  *    пользователь не успевает сказать фразу и получает ERROR_SPEECH_TIMEOUT;
  *  • при ERROR_NO_MATCH / ERROR_SPEECH_TIMEOUT слушаем ещё раз автоматически,
- *    и только потом уходим в системный голосовой поиск Google.
+ *    и только потом сообщаем об ошибке (в системный поиск не уходим).
  *
  * Все методы вызываются с главного потока (SpeechRecognizer этого требует).
  */
@@ -31,6 +41,11 @@ class VoiceSearchController(private val context: Context) {
     private val KATNISS_PACKAGE = "com.google.android.katniss"
     private val KATNISS_SERVICE = "com.google.android.apps.tvsearch.voice.recognition.KatnissRecognitionService"
     private val main = Handler(Looper.getMainLooper())
+
+    private val audioManager: AudioManager? =
+        context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private var focusRequest: AudioFocusRequest? = null
+    private var hasAudioFocus = false
 
     private var onPartialCb: ((String) -> Unit)? = null
     private var onResultCb: ((String) -> Unit)? = null
@@ -73,6 +88,8 @@ class VoiceSearchController(private val context: Context) {
             created
         }
 
+        requestAudioFocus()
+
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
@@ -82,6 +99,9 @@ class VoiceSearchController(private val context: Context) {
             // Не заставляем офлайн-движок: онлайн-модель katniss слышит заметно лучше.
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+            // Тот же аудио-источник, что у штатного поиска: гарнитура/микрофон пульта
+            // и шумоподавление VOICE_RECOGNITION вместо «сырого» MIC.
+            putExtra(EXTRA_AUDIO_SOURCE, MediaRecorder.AudioSource.VOICE_RECOGNITION)
             // Пульт нажимают неторопливо: 8 c до конца фразы, 2,5 c после паузы.
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
@@ -90,8 +110,53 @@ class VoiceSearchController(private val context: Context) {
 
         val res = runCatching { speech.startListening(intent) }
         if (res.isFailure) {
+            abandonAudioFocus()
             onFailedCb?.invoke("Микрофон недоступен")
         }
+    }
+
+    /**
+     * Забираем аудио-фокус на время распознавания: ТВ-прошивки переключают звук
+     * на микрофон пульта только приложению, которое «владеет» аудио.
+     */
+    private fun requestAudioFocus() {
+        val am = audioManager ?: return
+        if (hasAudioFocus) return
+        hasAudioFocus = if (Build.VERSION.SDK_INT >= 26) {
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
+                .setOnAudioFocusChangeListener { }
+                .build()
+            focusRequest = request
+            am.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        } else {
+            @Suppress("DEPRECATION")
+            am.requestAudioFocus(
+                null,
+                AudioManager.STREAM_VOICE_CALL,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
+            ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        val am = audioManager ?: return
+        if (!hasAudioFocus) return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 26) {
+                focusRequest?.let { am.abandonAudioFocusRequest(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(null)
+            }
+        }
+        focusRequest = null
+        hasAudioFocus = false
     }
 
     /**
@@ -146,6 +211,7 @@ class VoiceSearchController(private val context: Context) {
                 main.postDelayed({ runCatching { listen() } }, 350)
                 return
             }
+            abandonAudioFocus()
             onFailedCb?.invoke(describe(error))
         }
 
@@ -155,6 +221,7 @@ class VoiceSearchController(private val context: Context) {
                 ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ?.firstOrNull()
                 .orEmpty()
+            abandonAudioFocus()
             if (text.isNotBlank()) onResultCb?.invoke(text) else onFailedCb?.invoke("Ничего не расслышал")
         }
 
@@ -174,12 +241,18 @@ class VoiceSearchController(private val context: Context) {
             recognizer?.cancel()
             recognizer?.destroy()
         }
+        abandonAudioFocus()
         recognizer = null
         isListening = false
         retryLeft = 0
         onPartialCb = null
         onResultCb = null
         onFailedCb = null
+    }
+
+    private companion object {
+        /** Скрытый, но поддерживаемый Katniss параметр источника звука. */
+        const val EXTRA_AUDIO_SOURCE = "android.speech.extra.AUDIO_SOURCE"
     }
 
     private fun describe(code: Int): String = when (code) {

@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -51,7 +53,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.azik.mytvlauncher.data.ChannelTile
-import ru.azik.mytvlauncher.data.MovieItem
 import ru.azik.mytvlauncher.data.YtVideo
 import ru.azik.mytvlauncher.ui.theme.LocalTvPalette
 
@@ -217,91 +218,46 @@ private fun YouTubeAgo(millis: Long): String = ru.azik.mytvlauncher.data.YouTube
 
 // ------------------------------------------------------------------- Movies
 
+/**
+ * Карточка фильма для карусели.
+ *
+ * Пришла либо из нативной интеграции Watch Next (TvProvider — Seena/Alpac сами
+ * публикуют постеры и intent_uri), либо из запасного API (TMDB/TVMaze), тогда
+ * intentUri пустой и клик уходит в поиск по названию.
+ */
+data class MovieCard(
+    val title: String,
+    val poster: String?,
+    val rating: String = "",
+    val intentUri: String = "",
+    val id: String = "",
+)
+
 @Composable
 fun MoviesWidget(
     title: String,
-    sourcePill: String,
-    dotColor: Color,
-    movies: List<MovieItem>,
+    pill: String,
+    accent: Color,
+    cards: List<MovieCard>,
     modifier: Modifier = Modifier,
-    onClick: (MovieItem) -> Unit,
+    onClick: (MovieCard) -> Unit,
 ) {
-    val palette = LocalTvPalette.current
-    val context = LocalContext.current
     MediaCard(modifier) {
         Column(Modifier.fillMaxSize()) {
-            CardHeader(title, sourcePill, dotColor = dotColor)
-            Spacer(Modifier.height(12.dp))
-            if (movies.isEmpty()) {
+            CardHeader(title, pill, dotColor = accent)
+            Spacer(Modifier.height(10.dp))
+            if (cards.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("Нет данных — проверьте сеть", style = mediaSubtitle)
                 }
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
-                    movies.take(4).forEach { movie ->
-                        val poster = rememberThumb(context, "mv_${movie.id}", movie.poster)
-                        val interaction = remember { MutableInteractionSource() }
-                        val focused by interaction.collectIsFocusedAsState()
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (focused) palette.glassTop.copy(alpha = 0.22f) else Color.Transparent)
-                                .border(
-                                    width = if (focused) 3.dp else 1.dp,
-                                    color = if (focused) palette.focus else palette.cardBorder.copy(alpha = 0.5f),
-                                    shape = RoundedCornerShape(14.dp),
-                                )
-                                .clickable(interactionSource = interaction, indication = null) { onClick(movie) }
-                                .focusable(interactionSource = interaction)
-                                .padding(4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Brush.verticalGradient(listOf(palette.cardTop, palette.cardBottom))),
-                            ) {
-                                if (poster != null) {
-                                    Image(poster, contentDescription = movie.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                }
-                                BottomScrim(Modifier.align(Alignment.BottomCenter))
-                                if (movie.rating.isNotBlank()) {
-                                    Text(
-                                        "★ ${movie.rating}",
-                                        color = Color(0xFFFFD166),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        style = TextStyle(shadow = mediaShadow),
-                                        modifier = Modifier
-                                            .align(Alignment.TopStart)
-                                            .padding(4.dp)
-                                            .clip(RoundedCornerShape(50))
-                                            .background(Color(0xB3000000))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                                    )
-                                }
-                                Text(
-                                    movie.title,
-                                    style = mediaTitle,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .align(Alignment.BottomStart)
-                                        .padding(horizontal = 6.dp, vertical = 5.dp),
-                                )
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                movie.subtitle,
-                                style = mediaSubtitle.copy(fontSize = 10.sp),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(end = 6.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(cards.take(10), key = { it.intentUri.ifBlank { it.title } }) { card ->
+                        MoviePoster(card, accent, onClick)
                     }
                 }
             }
@@ -309,6 +265,82 @@ fun MoviesWidget(
     }
 }
 
+@Composable
+private fun MoviePoster(card: MovieCard, accent: Color, onClick: (MovieCard) -> Unit) {
+    val context = LocalContext.current
+    val poster = rememberThumb(context, "mv_${card.intentUri.hashCode()}", card.poster)
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+
+    Box(
+        modifier = Modifier
+            .width(146.dp)
+            .fillMaxHeight()
+            .padding(3.dp)
+            .graphicsLayer {
+                scaleX = if (focused) 1.06f else 1f
+                scaleY = if (focused) 1.06f else 1f
+            }
+            .shadow(
+                elevation = if (focused) 18.dp else 0.dp,
+                shape = RoundedCornerShape(16.dp),
+                ambientColor = accent,
+                spotColor = accent,
+            )
+            .clip(RoundedCornerShape(16.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xFF1B2430), Color(0xFF0B1017))))
+            .border(
+                width = if (focused) 4.dp else 1.dp,
+                color = if (focused) accent else Color(0x33FFFFFF),
+                shape = RoundedCornerShape(16.dp),
+            )
+            .clickable(interactionSource = interaction, indication = null) { onClick(card) }
+            .focusable(interactionSource = interaction),
+    ) {
+        if (poster != null) {
+            Image(
+                poster,
+                contentDescription = card.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    card.title.take(1).uppercase(),
+                    color = Color(0x88FFFFFF),
+                    fontSize = 44.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+        BottomScrim(Modifier.align(Alignment.BottomCenter))
+        if (card.rating.isNotBlank()) {
+            Text(
+                "★ ${card.rating}",
+                color = Color(0xFFFFD166),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                style = TextStyle(shadow = mediaShadow),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xCC000000))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+        Text(
+            card.title,
+            style = mediaTitle,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(horizontal = 7.dp, vertical = 6.dp),
+        )
+    }
+}
 // ----------------------------------------------------------------- Channels
 
 @Composable
