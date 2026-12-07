@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioFocusRequest
@@ -15,6 +16,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognitionService
 import android.speech.RecognizerIntent
@@ -55,7 +57,6 @@ class VoiceSearchController(private val context: Context) {
     private var onResultCb: ((String) -> Unit)? = null
     private var onFailedCb: ((String) -> Unit)? = null
     private var retryLeft = 1
-    private var warmedUp = false
 
     var isListening: Boolean = false
         private set
@@ -80,18 +81,22 @@ class VoiceSearchController(private val context: Context) {
         onFailedCb = onFailed
         retryLeft = if (remoteStart) 3 else 1
         this.remoteStart = remoteStart
+        startedAt = SystemClock.elapsedRealtime()
         listen()
     }
 
     private var remoteStart = false
 
+    /** Время старта сессии (elapsedRealtime) — для лога задержки до readyForSpeech. */
+    private var startedAt = 0L
+
     private fun listen() {
-        if (!warmedUp) {
-            warmedUp = true
-            warmUpMic { listenNow() }
-            return
-        }
-        listenNow()
+        // ВАЖНО: микрофон на этой прошивке «засыпает» ПОСЛЕ КАЖДОЙ сессии.
+        // Раньше warmUpMic выполнялся один раз за жизнь Activity (флаг warmedUp),
+        // поэтому второй и все последующие запуски — включая авто-повтор и
+        // повторное нажатие кнопки пульта — получали тишину и ERROR_NO_MATCH(7).
+        // Логи 2.6.23 подтвердили: сессия С warmup слышит, БЕЗ warmup — тишина.
+        warmUpMic { listenNow() }
     }
 
     /**
@@ -108,17 +113,17 @@ class VoiceSearchController(private val context: Context) {
         Thread({
             var gotAudio = false
             var reads = 0
-            // Для запуска с пульта сначала переводим тракт в режим связи, иначе
-            // AudioRecord откроется на «спящем» маршруте и вернёт одни нули.
-            if (remoteStart) {
-                runCatching {
-                    audioManager?.let { am ->
-                        am.mode = AudioManager.MODE_IN_COMMUNICATION
-                        Log.i("VoiceSearch", "remote start: MODE_IN_COMMUNICATION set before warmup")
-                    }
-                }
-                runCatching { Thread.sleep(200) }
+            // Режим связи здесь НЕ ставим: первое открытие AudioRecord должно идти
+            // с тем же mode, что и рабочий экранный запуск (mode=0). Режим связи
+            // выставляется позже, в requestAudioFocus(), перед самим распознаванием.
+            // Диагностика маршрута (Шаг 1) снята из продакшн-пути: 4 пробы занимали
+            // ~1,4 с и отодвигали старт распознавания. Зовём только при отладке.
+            if (DEBUG_ROUTE_DIAG) {
+                runCatching { AudioRouteDiag.run(context, if (remoteStart) "button" else "screen") }
             }
+            // «Пробуждение» входа клиентом MIC на этой прошивке не помогает:
+            // с пульта тракт отдаёт нули даже собственному AudioRecord (2.6.30),
+            // поэтому кнопку пульта отдали системному ассистенту.
             runCatching {
                 val sampleRate = 16_000
                 val minBuf = AudioRecord.getMinBufferSize(
@@ -135,6 +140,14 @@ class VoiceSearchController(private val context: Context) {
                 )
                 try {
                     if (record.state == AudioRecord.STATE_INITIALIZED) {
+                        val preferred = builtinMic()?.let { mic ->
+                            runCatching { record.setPreferredDevice(mic) }.getOrDefault(false)
+                        } ?: false
+                        Log.i(
+                            TAG,
+                            "warmup preferredSet=$preferred routed=" +
+                                "${record.routedDevice?.type}/${record.routedDevice?.id}",
+                        )
                         record.startRecording()
                         val buffer = ShortArray(1_600) // ~100 мс при 16 кГц
                         val deadline = System.currentTimeMillis() + 500
@@ -211,15 +224,27 @@ class VoiceSearchController(private val context: Context) {
     /** Наш AudioRecord, который держит вход живым, пока стартует распознавание. */
     private var heldRecord: AudioRecord? = null
 
+    /** Поколение удержания: таймер старой сессии не должен убивать новый микрофон. */
+    private var heldToken = 0
+    private var heldTimer: Runnable? = null
+
     private fun holdMicWhileStarting(speech: SpeechRecognizer, intent: Intent) {
         val record = openRecording()
-        heldRecord = record
+        if (record != null) {
+            val token = ++heldToken
+            heldRecord = record
+            heldTimer?.let { main.removeCallbacks(it) }
+            // Таймер привязан к конкретному AudioRecord этой сессии: без этого
+            // протухший таймер прошлого запуска освобождал уже НОВЫЙ микрофон
+            // через ~1-2 с после старта, и распознаватель получал тишину.
+            val timer = Runnable {
+                if (token == heldToken) releaseHeldRecord("timeout", record)
+            }
+            heldTimer = timer
+            main.postDelayed(timer, 15_000)
+        }
         Log.i(TAG, "holding AudioRecord while starting recognizer: ${record != null}")
         main.postDelayed({ startListeningSafe(speech, intent) }, 250)
-        // Держим вход открытым ВСЮ сессию: на этой прошивке аудио-тракт засыпает,
-        // и без нашего открытого AudioRecord распознаватель получает тишину.
-        // Отпускаем только когда речь закончилась/пришёл результат или ошибка.
-        main.postDelayed({ releaseHeldRecord("timeout") }, 15_000)
     }
 
     private fun startListeningSafe(speech: SpeechRecognizer, intent: Intent) {
@@ -230,6 +255,15 @@ class VoiceSearchController(private val context: Context) {
             onFailedCb?.invoke("Микрофон недоступен")
         }
     }
+
+    /**
+     * Встроенный микрофон. На X96 в `Available input devices` единственный реальный
+     * вход — `AUDIO_DEVICE_IN_BUILTIN_MIC` (остальные: remote submix, tuner, echo ref).
+     */
+    private fun builtinMic(): AudioDeviceInfo? = runCatching {
+        audioManager?.getDevices(AudioManager.GET_DEVICES_INPUTS)
+            ?.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+    }.getOrNull()
 
     private fun openRecording(): AudioRecord? = runCatching {
         val sampleRate = 16_000
@@ -246,6 +280,16 @@ class VoiceSearchController(private val context: Context) {
             minBuf * 2,
         )
         if (record.state == AudioRecord.STATE_INITIALIZED) {
+            // Шаг 1: жёстко привязываем вход к встроенному микрофону, чтобы HAL
+            // не уводил поток на virtual-вход (remote submix / tuner).
+            val preferred = builtinMic()?.let { mic ->
+                runCatching { record.setPreferredDevice(mic) }.getOrDefault(false)
+            } ?: false
+            Log.i(
+                TAG,
+                "held preferredSet=$preferred routed=" +
+                    "${record.routedDevice?.type}/${record.routedDevice?.id}",
+            )
             record.startRecording()
             record
         } else {
@@ -254,9 +298,14 @@ class VoiceSearchController(private val context: Context) {
         }
     }.getOrNull()
 
-    private fun releaseHeldRecord(reason: String) {
+    private fun releaseHeldRecord(reason: String, expect: AudioRecord? = null) {
         val record = heldRecord ?: return
+        // Чужой таймер не имеет права освобождать чужой микрофон.
+        if (expect != null && record !== expect) return
         heldRecord = null
+        heldToken++
+        heldTimer?.let { main.removeCallbacks(it) }
+        heldTimer = null
         Thread({
             runCatching { record.stop() }
             runCatching { record.release() }
@@ -351,7 +400,8 @@ class VoiceSearchController(private val context: Context) {
             // Специально НЕ отпускаем наш AudioRecord: на этой прошивке при
             // освобождении входа распознаватель теряет звук. Держим до
             // onEndOfSpeech / результата / ошибки.
-            Log.i(TAG, "readyForSpeech, holding mic=${heldRecord != null}")
+            val ms = SystemClock.elapsedRealtime() - startedAt
+            Log.i(TAG, "readyForSpeech in ${ms}ms, holding mic=${heldRecord != null}")
         }
 
         override fun onBeginningOfSpeech() = Unit
@@ -420,7 +470,6 @@ class VoiceSearchController(private val context: Context) {
         recognizer = null
         isListening = false
         retryLeft = 0
-        warmedUp = false
         onPartialCb = null
         onResultCb = null
         onFailedCb = null
@@ -428,6 +477,9 @@ class VoiceSearchController(private val context: Context) {
 
     private companion object {
         const val TAG = "VoiceSearch"
+
+        /** Матрица маршрута входа (тег AudioDiag). В обычной сборке выключена. */
+        const val DEBUG_ROUTE_DIAG = false
 
         /** Скрытый, но поддерживаемый Katniss параметр источника звука. */
         const val EXTRA_AUDIO_SOURCE = "android.speech.extra.AUDIO_SOURCE"

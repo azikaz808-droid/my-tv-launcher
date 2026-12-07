@@ -196,10 +196,18 @@ private fun HomeContent(
 
     val voiceController = remember { VoiceSearchController(context) }
 
-    val beginVoice: () -> Unit = {
+    // Режим текущей голосовой сессии (пульт или экран). Раньше он брался из
+    // voiceFromRemote, которая остаётся true навсегда после первого нажатия пульта,
+    // из-за чего экранное нажатие ошибочно шло по «пультовому» пути (и метка trigger
+    // в логах врала). Теперь источник известен точно.
+    var voiceSessionRemote by remember { mutableStateOf(false) }
+
+    val beginVoice: (Boolean) -> Unit = { fromRemote ->
+        voiceSessionRemote = fromRemote
         voiceVisible = true
         voicePartial = null
         voiceError = null
+        android.util.Log.i("VoiceSearch", "beginVoice remote=$fromRemote")
         startVoice(
             controller = voiceController,
             onPartial = { voicePartial = it },
@@ -218,7 +226,7 @@ private fun HomeContent(
             onFailed = { message ->
                 voiceError = message
             },
-            remoteStart = voiceFromRemote,
+            remoteStart = fromRemote,
         )
     }
 
@@ -248,7 +256,7 @@ private fun HomeContent(
             val settle = if (voiceFromRemote) 900L else voiceSettleMs.toLong()
             android.util.Log.i("VoiceSearch", "trigger remote=$voiceFromRemote resumed after ${waited}ms, settle=${settle}ms")
             delay(settle)
-            if (!voiceVisible) beginVoice()
+            if (!voiceVisible) beginVoice(true)
         }
     }
 
@@ -433,7 +441,7 @@ private fun HomeContent(
 
                 // Три одинаковых квадрата: голос, сеть, настройки (прозрачность — как у иконок плиток)
                 val chipAlpha = prefs.iconOpacity.coerceIn(0.10f, 1f)
-                SquareChip(LauncherIcons.Mic, alpha = chipAlpha) { beginVoice() }
+                SquareChip(LauncherIcons.Mic, alpha = chipAlpha) { beginVoice(false) }
                 Spacer(Modifier.width(12.dp))
                 SquareChip(
                     icon = if (network.kind == NetworkKind.ETHERNET) LauncherIcons.Cable else LauncherIcons.Wifi,
@@ -711,7 +719,7 @@ private fun HomeContent(
                     voiceVisible = false
                     voiceController.stop()
                 },
-                onRetry = { beginVoice() },
+                onRetry = { beginVoice(voiceSessionRemote) },
             )
         }
 

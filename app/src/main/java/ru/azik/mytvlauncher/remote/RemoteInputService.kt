@@ -21,7 +21,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Intent
-import ru.azik.mytvlauncher.AssistantActivity
+// AssistantActivity больше не поднимаем: кнопку пульта отдаём системному ассистенту.
 import ru.azik.mytvlauncher.MainActivity
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -298,12 +298,13 @@ class RemoteInputService : AccessibilityService() {
     }
 
     /**
-     * Фильтр физических клавиш. Сюда приходят нажатия с пульта раньше, чем их
-     * увидит система (роль ассистента прошивкой игнорируется, а сам Google
-     * отключён) — поэтому именно здесь ловим кнопку микрофона/поиска.
+     * Фильтр физических клавиш. Все коды пишем в logcat с тегом KeyCapture: по логу
+     * легко найти нестандартный код пульта.
      *
-     * Все коды пишем в logcat с тегом KeyCapture: по логу легко найти
-     * нестандартный код пульта и закрепить его в VOICE_KEYS.
+     * Голосовые клавиши НЕ перехватываем: на этой прошивке входной тракт в режиме
+     * кнопки пульта отдаёт нули (проверено 2.6.23–2.6.30, включая собственный
+     * AudioRecord и клиента MIC), поэтому кнопку микрофона отдаём системному
+     * ассистенту (Google/katniss), а свой поиск работает с экранной кнопки.
      */
     override fun onKeyEvent(event: KeyEvent): Boolean {
         // Инжектированные события (input keyevent от нашего же voice_button.sh)
@@ -319,25 +320,10 @@ class RemoteInputService : AccessibilityService() {
                 "KeyCode: ${event.keyCode} scan=${event.scanCode} device=${event.deviceId} repeat=${event.repeatCount}",
             )
             if (event.keyCode in VOICE_KEYS) {
-                openVoiceSearch()
-                return true
+                Log.i(TAG_KEY, "voice key ${event.keyCode} → system assistant (pass through)")
             }
         }
         return super.onKeyEvent(event)
-    }
-
-    /**
-     * Поднимаем прозрачный AssistantActivity: она вернёт фокус лаунчеру и
-     * эмулирует системное нажатие «Голос» (su 0 sh voice_button.sh).
-     */
-    private fun openVoiceSearch() {
-        runCatching {
-            startActivity(
-                Intent(this, AssistantActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-            )
-        }.onFailure { Log.w(TAG_KEY, "openVoiceSearch failed: ${it.message}") }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
