@@ -22,6 +22,10 @@ data class YtVideo(
     val author: String,
     val thumbnail: String,
     val published: Long,
+    /** «1,4 млн просмотров» — берётся из кэша NoDpiTube, у RSS пусто. */
+    val views: String = "",
+    /** «11:07» — длительность ролика, у RSS пусто. */
+    val duration: String = "",
 )
 
 object YouTubeProvider {
@@ -36,7 +40,7 @@ object YouTubeProvider {
 
     fun cached(context: Context): List<YtVideo> {
         val raw = prefs(context).getString(KEY_CACHE, null) ?: return emptyList()
-        return parseCache(raw)
+        return parseCachedLines(raw)
     }
 
     fun isStale(context: Context): Boolean =
@@ -50,7 +54,7 @@ object YouTubeProvider {
             val videos = parse(xml)
             if (videos.isEmpty()) return null
             prefs(context).edit()
-                .putString(KEY_CACHE, serializeCache(videos))
+                .putString(KEY_CACHE, serializeCachedLines(videos))
                 .putLong(KEY_AT, System.currentTimeMillis())
                 .apply()
             videos
@@ -138,12 +142,19 @@ object YouTubeProvider {
         0L
     }
 
-    private fun serializeCache(videos: List<YtVideo>): String = videos.joinToString("\n") { v ->
-        listOf(v.id, v.title.replace("\n", " "), v.author, v.thumbnail, v.published.toString())
-            .joinToString("\t")
+    internal fun serializeCachedLines(videos: List<YtVideo>): String = videos.joinToString("\n") { v ->
+        listOf(
+            v.id,
+            v.title.replace("\n", " ").replace("\t", " "),
+            v.author.replace("\t", " "),
+            v.thumbnail,
+            v.published.toString(),
+            v.views.replace("\t", " "),
+            v.duration.replace("\t", " "),
+        ).joinToString("\t")
     }
 
-    private fun parseCache(raw: String): List<YtVideo> = raw.lineSequence()
+    internal fun parseCachedLines(raw: String): List<YtVideo> = raw.lineSequence()
         .mapNotNull { line ->
             val parts = line.split('\t')
             if (parts.size < 5) return@mapNotNull null
@@ -153,9 +164,26 @@ object YouTubeProvider {
                 author = parts[2],
                 thumbnail = parts[3],
                 published = parts[4].toLongOrNull() ?: 0L,
+                views = parts.getOrNull(5).orEmpty(),
+                duration = parts.getOrNull(6).orEmpty(),
             )
         }
         .toList()
+
+    /** Свежесть ленты для виджета: «только что», «5 мин», «2 ч», «3 дн». */
+    fun agoShort(millis: Long): String {
+        if (millis <= 0L) return ""
+        val delta = System.currentTimeMillis() - millis
+        val minutes = TimeUnit.MILLISECONDS.toMinutes(delta)
+        val hours = TimeUnit.MILLISECONDS.toHours(delta)
+        val days = TimeUnit.MILLISECONDS.toDays(delta)
+        return when {
+            minutes < 1L -> "только что"
+            hours < 1L -> "$minutes мин"
+            days < 1L -> "$hours ч"
+            else -> "$days дн"
+        }
+    }
 
     fun agoText(millis: Long): String {
         if (millis <= 0L) return ""

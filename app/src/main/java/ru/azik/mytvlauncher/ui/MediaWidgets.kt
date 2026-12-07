@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.azik.mytvlauncher.data.ChannelTile
 import ru.azik.mytvlauncher.data.YtVideo
+import ru.azik.mytvlauncher.data.YouTubeProvider
 import ru.azik.mytvlauncher.ui.theme.LocalTvPalette
 
 /**
@@ -146,67 +147,44 @@ private fun BottomScrim(modifier: Modifier) {
 
 // ------------------------------------------------------------------ YouTube
 
+/**
+ * Личные рекомендации YouTube.
+ *
+ * Данные берутся из кэша NoDpiTube (SmartTubeFeedProvider): ролики, которые Google
+ * реально показал на главной. Сверху — баннер «Рекомендации для вас»: он и плитки
+ * роликов открывают NoDpiTube на главном экране (а не конкретное видео), как просил
+ * пользователь.
+ */
 @Composable
 fun YouTubeWidget(
     videos: List<YtVideo>,
+    updatedAt: Long,
     modifier: Modifier = Modifier,
-    onVideo: (YtVideo) -> Unit,
+    onOpenHome: () -> Unit,
+    onPlay: (YtVideo) -> Unit,
 ) {
-    val palette = LocalTvPalette.current
     val context = LocalContext.current
     MediaCard(modifier) {
         Column(Modifier.fillMaxSize()) {
-            CardHeader("YouTube", if (videos.isEmpty()) null else "свежее ${videos.size}", dotColor = Color(0xFFFF4D4D))
-            Spacer(Modifier.height(10.dp))
+            CardHeader(
+                "YouTube",
+                if (videos.isEmpty()) "рекомендации" else "персональные",
+                dotColor = Color(0xFFFF4D4D),
+            )
+            Spacer(Modifier.height(8.dp))
+            RecommendationBanner(updatedAt, videos.isNotEmpty(), onOpenHome)
+            Spacer(Modifier.height(8.dp))
             if (videos.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Загружаю ленту канала…", style = mediaSubtitle)
+                    Text(
+                        "Откройте NoDpiTube на главной — рекомендации подтянутся сами",
+                        style = mediaSubtitle.copy(fontSize = 11.sp),
+                    )
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    videos.take(3).forEach { video ->
-                        val thumb = rememberThumb(context, "yt_${video.id}", video.thumbnail)
-                        val interaction = remember { MutableInteractionSource() }
-                        val focused by interaction.collectIsFocusedAsState()
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(78.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (focused) palette.glassTop.copy(alpha = 0.30f) else Color.Transparent)
-                                .border(
-                                    width = if (focused) 2.dp else 0.dp,
-                                    color = if (focused) palette.focus else Color.Transparent,
-                                    shape = RoundedCornerShape(14.dp),
-                                )
-                                .clickable(interactionSource = interaction, indication = null) { onVideo(video) }
-                                .focusable(interactionSource = interaction)
-                                .padding(horizontal = 6.dp),
-                        ) {
-                            Box(
-                                Modifier
-                                    .height(58.dp)
-                                    .width(104.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(palette.cardTop),
-                            ) {
-                                if (thumb != null) {
-                                    Image(thumb, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                } else {
-                                    Text("▶", color = Color.White, fontSize = 18.sp, modifier = Modifier.align(Alignment.Center))
-                                }
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(video.title, style = mediaTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    listOf(video.author, YouTubeAgo(video.published)).filter { it.isNotBlank() }.joinToString(" · "),
-                                    style = mediaSubtitle.copy(fontSize = 10.sp),
-                                    maxLines = 1,
-                                )
-                            }
-                        }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    videos.take(3).forEachIndexed { index, video ->
+                        YouTubeRow(context, video, index, onPlay, Modifier.weight(1f))
                     }
                 }
             }
@@ -214,8 +192,163 @@ fun YouTubeWidget(
     }
 }
 
-private fun YouTubeAgo(millis: Long): String = ru.azik.mytvlauncher.data.YouTubeProvider.agoText(millis)
+@Composable
+private fun RecommendationBanner(updatedAt: Long, hasVideos: Boolean, onOpenHome: () -> Unit) {
+    val palette = LocalTvPalette.current
+    val logo = remember { YouTubeLogo.bitmap(160) }
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val freshness = when {
+        updatedAt <= 0L -> "нет кэша — откройте приложение"
+        else -> "лента NoDpiTube · обновлено " + YouTubeProvider.agoShort(updatedAt)
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(58.dp)
+            .graphicsLayer {
+                scaleX = if (focused) 1.03f else 1f
+                scaleY = if (focused) 1.03f else 1f
+            }
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                Brush.horizontalGradient(
+                    listOf(Color(0xFF8E1212).copy(alpha = 0.95f), Color(0xFF2A0808).copy(alpha = 0.95f)),
+                )
+            )
+            .border(
+                width = if (focused) 3.dp else 1.dp,
+                color = if (focused) palette.focus else Color(0x55FF5A5A),
+                shape = RoundedCornerShape(16.dp),
+            )
+            .clickable(interactionSource = interaction, indication = null) { onOpenHome() }
+            .focusable(interactionSource = interaction)
+            .padding(horizontal = 10.dp),
+    ) {
+        Image(
+            logo,
+            contentDescription = "YouTube",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Рекомендации для вас", style = mediaTitle.copy(fontSize = 15.sp), maxLines = 1)
+            Text(
+                if (hasVideos) freshness else "главная лента NoDpiTube",
+                style = mediaSubtitle.copy(fontSize = 10.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            "▶",
+            color = Color(0xFFFFD8D8),
+            fontSize = 14.sp,
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(Color(0x33FFFFFF))
+                .padding(horizontal = 9.dp, vertical = 4.dp),
+        )
+    }
+}
 
+@Composable
+private fun YouTubeRow(
+    context: android.content.Context,
+    video: YtVideo,
+    index: Int,
+    onPlay: (YtVideo) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalTvPalette.current
+    val thumb = rememberThumb(
+        context,
+        "yt_" + video.id.ifBlank { Integer.toHexString(video.title.hashCode()) },
+        video.thumbnail,
+    )
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val meta = listOf(video.author, video.views, video.duration)
+        .filter { it.isNotBlank() }
+        .joinToString(" · ")
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (focused) palette.glassTop.copy(alpha = 0.30f) else Color.Transparent)
+            .border(
+                width = if (focused) 2.dp else 0.dp,
+                color = if (focused) palette.focus else Color.Transparent,
+                shape = RoundedCornerShape(14.dp),
+            )
+            .clickable(interactionSource = interaction, indication = null) { onPlay(video) }
+            .focusable(interactionSource = interaction)
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+    ) {
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .width(104.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(palette.cardTop),
+        ) {
+            if (thumb != null) {
+                Image(thumb, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            } else {
+                // У ленты, снятой со службы доступности, нет ссылки на обложку — рисуем
+                // самостоятельную плитку: ранг + инициал канала. Выглядит намеренно, не как сбой.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFFB3261E), Color(0xFF57100B), Color(0xFF1A0605)),
+                            )
+                        ),
+                )
+                Text(
+                    "${index + 1}",
+                    color = Color(0xCCFFFFFF),
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Black,
+                    modifier = Modifier.align(Alignment.TopStart).padding(start = 6.dp, top = 2.dp),
+                )
+                Text(
+                    video.author.trim().take(1).uppercase().ifBlank { "▶" },
+                    color = Color(0x66FFFFFF),
+                    fontSize = 34.sp,
+                    fontWeight = FontWeight.Black,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+            if (video.duration.isNotBlank()) {
+                Text(
+                    video.duration,
+                    color = Color.White,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    style = TextStyle(shadow = mediaShadow),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(3.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xCC000000))
+                        .padding(horizontal = 3.dp, vertical = 1.dp),
+                )
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(video.title, style = mediaTitle.copy(fontSize = 13.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (meta.isNotBlank()) {
+                Text(meta, style = mediaSubtitle.copy(fontSize = 10.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
 // ------------------------------------------------------------------- Movies
 
 /**

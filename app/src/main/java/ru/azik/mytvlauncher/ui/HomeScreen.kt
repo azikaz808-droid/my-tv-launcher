@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +60,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.azik.mytvlauncher.data.AppEntry
 import ru.azik.mytvlauncher.data.AppRepository
@@ -69,14 +71,18 @@ import ru.azik.mytvlauncher.data.NetworkKind
 import ru.azik.mytvlauncher.data.MoviesProvider
 import ru.azik.mytvlauncher.data.NetworkStatus
 import ru.azik.mytvlauncher.data.ShellActions
+import ru.azik.mytvlauncher.data.SmartTubeFeedProvider
 import ru.azik.mytvlauncher.data.SportsProvider
 import ru.azik.mytvlauncher.data.SportsSnapshot
 import ru.azik.mytvlauncher.data.TilePrefs
+import ru.azik.mytvlauncher.data.YouTubeFeedScanner
 import ru.azik.mytvlauncher.data.TvListingsProvider
 import ru.azik.mytvlauncher.data.WallpaperProvider
 import ru.azik.mytvlauncher.data.WeatherInfo
 import ru.azik.mytvlauncher.data.WeatherProvider
+import ru.azik.mytvlauncher.data.YtVideo
 import ru.azik.mytvlauncher.data.YouTubeProvider
+import ru.azik.mytvlauncher.data.YouTubeResolver
 import ru.azik.mytvlauncher.ui.theme.LocalTvPalette
 import ru.azik.mytvlauncher.ui.theme.MyTvLauncherTheme
 import ru.azik.mytvlauncher.ui.theme.TvPalette
@@ -148,6 +154,49 @@ fun HomeScreen(
     }
 }
 
+/**
+ * Подставляет настоящие обложки: берёт уже найденные id из кэша, а для первых трёх
+ * карточек без обложки ищет ролик на YouTube. Вызывать из Dispatchers.IO-контекста
+ * эффекта (сеть), возвращает обновлённый список.
+ */
+private suspend fun enrichThumbs(
+    context: android.content.Context,
+    source: List<YtVideo>,
+): List<YtVideo> {
+    val cached = source.map { video ->
+        if (video.thumbnail.isNotBlank()) video
+        else YouTubeResolver.cachedId(context, video.title)
+            ?.let { video.copy(id = it, thumbnail = YouTubeResolver.thumbUrl(it)) }
+            ?: video
+    }
+    val filled = java.util.concurrent.ConcurrentHashMap<String, YtVideo>()
+    withContext(Dispatchers.IO) {
+        cached.take(12)
+            .filter { it.thumbnail.isBlank() }
+            .forEach { video ->
+                YouTubeResolver.resolve(context, video.title)?.let { id ->
+                    filled[video.title] = video.copy(id = id, thumbnail = YouTubeResolver.thumbUrl(id))
+                }
+            }
+    }
+    return if (filled.isEmpty()) cached else cached.map { filled[it.title] ?: it }
+}
+
+/**
+ * Переносит уже известные id/обложки на свежий список из сканера.
+ * Сканер видит только тексты, поэтому без этого при каждом возврате на рабочий
+ * стол карточки теряли обложки и показывали заглушки.
+ */
+private fun mergeThumbs(old: List<YtVideo>, fresh: List<YtVideo>): List<YtVideo> {
+    if (old.isEmpty()) return fresh
+    val known = old.filter { it.thumbnail.isNotBlank() || it.id.length == 11 }
+        .associateBy { it.title }
+    return fresh.map { video ->
+        if (video.thumbnail.isNotBlank()) video
+        else known[video.title]?.let { video.copy(id = it.id, thumbnail = it.thumbnail) } ?: video
+    }
+}
+
 @Composable
 private fun HomeContent(
     remoteUrl: String?,
@@ -177,7 +226,13 @@ private fun HomeContent(
     var crypto by remember { mutableStateOf(CryptoProvider.cached(context)) }
     var network by remember { mutableStateOf(NetworkStatus.read(context)) }
     var sports by remember { mutableStateOf(SportsProvider.cached(context)) }
-    var videos by remember { mutableStateOf(YouTubeProvider.cached(context)) }
+    // Личные рекомендации YouTube: кэш главного экрана NoDpiTube (см. SmartTubeFeedProvider).
+    // Обложки подставляем из кэша yt_resolve сразу, синхронно — иначе до первого
+    // сетевого резолва карточки успевают показаться «буквами».
+    var videos by remember {
+        mutableStateOf(YouTubeResolver.applyCached(context, SmartTubeFeedProvider.cached(context).videos))
+    }
+    var ytUpdated by remember { mutableStateOf(SmartTubeFeedProvider.cached(context).updatedAt) }
     var movies by remember { mutableStateOf(MoviesProvider.cached(context, "new")) }
     var topMovies by remember { mutableStateOf(MoviesProvider.cached(context, "top")) }
     // Нативные подборки Android TV (Watch Next): Seena и Alpac сами публикуют
@@ -195,6 +250,7 @@ private fun HomeContent(
     var voiceError by remember { mutableStateOf<String?>(null) }
 
     val voiceController = remember { VoiceSearchController(context) }
+    val scope = rememberCoroutineScope()
 
     // Режим текущей голосовой сессии (пульт или экран). Раньше он брался из
     // voiceFromRemote, которая остаётся true навсегда после первого нажатия пульта,
@@ -347,8 +403,22 @@ private fun HomeContent(
     // Медиа-виджеты: YouTube RSS и постеры фильмов (кэш 10–60 минут)
     LaunchedEffect(prefs.widgets, prefs.ytChannel, prefs.tmdbToken) {
         if (prefs.has("youtube")) {
-            withContext(Dispatchers.IO) { YouTubeProvider.fetch(context, prefs.ytChannel) }
-                ?.let { videos = it }
+            // 1) мгновенно — наш кэш (показан из remember), 2) свежая личная лента из
+            // кэша главного экрана NoDpiTube, 3) RSS как запасной вариант, если кэша нет.
+            withContext(Dispatchers.IO) { SmartTubeFeedProvider.load(context) }
+                .takeIf { it.videos.isNotEmpty() }
+                ?.let { feed ->
+                    // Не теряем уже загруженные обложки: сканер приносит только тексты.
+                    videos = mergeThumbs(videos, feed.videos)
+                    ytUpdated = feed.updatedAt
+                }
+            if (videos.isEmpty()) {
+                withContext(Dispatchers.IO) { YouTubeProvider.fetch(context, prefs.ytChannel) }
+                    ?.let { videos = it }
+            }
+            // Обложки: a11y отдаёт только текст, поэтому id ролика ищем на YouTube по
+            // точному названию и подставляем настоящую миниатюру.
+            videos = enrichThumbs(context, videos)
         }
         if (prefs.has("movies_seena") || prefs.has("movies_alpac")) {
             withContext(Dispatchers.IO) { MoviesProvider.fetch(context, prefs.tmdbToken, "new") }
@@ -373,6 +443,29 @@ private fun HomeContent(
                 hiddenKeys = TilePrefs.loadHidden(context)
                 orderKeys = TilePrefs.loadOrder(context)
                 extraKeys = TilePrefs.loadExtra(context)
+                if (prefs.has("youtube")) {
+                    // Вернулись с экрана NoDpiTube — подхватываем обновлённую главную ленту.
+                    scope.launch(Dispatchers.IO) {
+                        val feed = SmartTubeFeedProvider.load(context)
+                        if (feed.videos.isEmpty()) return@launch
+                        // Раньше здесь videos = feed.videos: сканер отдаёт строки без
+                        // id и обложек, и карточки «слетали» в буквы до нового резолва.
+                        val merged = mergeThumbs(videos, feed.videos)
+                        val enriched = enrichThumbs(context, merged)
+                        android.util.Log.i(
+                            "YouTubeFeed",
+                            "resume merge: ${enriched.count { it.thumbnail.isNotBlank() }}/${enriched.size} thumbs",
+                        )
+                        withContext(Dispatchers.Main) {
+                            // Меняем список только если он реально отличается, иначе
+                            // Compose перерисовывает карточки на ровном месте.
+                            if (videos != enriched) {
+                                videos = enriched
+                                ytUpdated = feed.updatedAt
+                            }
+                        }
+                    }
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -486,9 +579,30 @@ private fun HomeContent(
                                 "weather" -> WeatherWidget(weather, Modifier.fillMaxSize())
                                 "crypto" -> CryptoWidget(crypto, Modifier.fillMaxSize())
                                 "sport" -> SportsWidget(sports, Modifier.fillMaxSize())
-                                "youtube" -> YouTubeWidget(videos, Modifier.fillMaxSize()) { video ->
-                                    ChannelsProvider.openSmartTubeVideo(context, video.id)
-                                }
+                                "youtube" -> YouTubeWidget(
+                                    videos = videos,
+                                    updatedAt = ytUpdated,
+                                    modifier = Modifier.fillMaxSize(),
+                                    onOpenHome = {
+                                        // Баннер ведёт на главную ленту NoDpiTube.
+                                        scope.launch(Dispatchers.IO) { ChannelsProvider.openSmartTubeHome(context) }
+                                    },
+                                    onPlay = { video ->
+                                        // Карточка включает именно этот ролик: id ищем прямо
+                                        // здесь (поиск YouTube по точному названию), а если
+                                        // сеть подвела — открываем поиск NoDpiTube и кликаем.
+                                        scope.launch(Dispatchers.IO) {
+                                            val id = video.id.takeIf { it.length == 11 }
+                                                ?: YouTubeResolver.resolve(context, video.title)
+                                            if (id != null) {
+                                                ChannelsProvider.openYouTubeVideo(context, id)
+                                            } else {
+                                                YouTubeFeedScanner.rememberPendingTitle(video.title)
+                                                ChannelsProvider.openSmartTubeSearch(context, video.title)
+                                            }
+                                        }
+                                    },
+                                )
                                 "movies_seena", "movies_alpac" -> {
                                     val isAlpac = id == "movies_alpac"
                                     val packageName = MoviesProvider.packageFor(id)

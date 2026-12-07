@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.util.Log
 import android.widget.Toast
 import ru.azik.mytvlauncher.R
 
@@ -78,6 +79,85 @@ object ChannelsProvider {
     fun openSmartTube(context: Context): Boolean {
         if (openApp(context, SMARTTUBE_PACKAGE)) return true
         return openApp(context, STOCK_YOUTUBE_PACKAGE)
+    }
+
+    /**
+     * Открывает NoDpiTube: он показывает главный экран с личной лентой рекомендаций.
+     *
+     * Root для force-stop на этой прошивке приложению недоступен (su пускает только
+     * shell), поэтому запускаем обычным интентом. Если пользователь был в плеере,
+     * приложение вернётся в него — один BACK выводит на главную; отдельное видео мы
+     * больше не навязываем, что и было целью.
+     */
+    /**
+     * Открывает КОНКРЕТНЫЙ ролик в NoDpiTube по его videoId.
+     *
+     * NoDpiTube ловит ACTION_VIEW с https://www.youtube.com/watch?v=... и сразу
+     * поднимает PlaybackActivity (проверено adb-тестом) — это и есть «нажали
+     * карточку, включилось это видео». Если приложение не приняло интент —
+     * откатываемся на рубрику и обычный YouTube.
+     */
+    fun openYouTubeVideo(context: Context, videoId: String): Boolean {
+        if (videoId.length != 11) return openSmartTubeHome(context)
+        val uri = Uri.parse("https://www.youtube.com/watch?v=$videoId")
+        val installed = runCatching {
+            context.packageManager.getPackageInfo(SMARTTUBE_PACKAGE, 0)
+        }.isSuccess
+        if (installed) {
+            val intent = Intent(Intent.ACTION_VIEW, uri).setPackage(SMARTTUBE_PACKAGE)
+            val started = runCatching {
+                context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                true
+            }.getOrElse {
+                Log.w("ChannelsProvider", "NoDpiTube rejected video intent: ${it.message}")
+                false
+            }
+            if (started) return true
+        }
+        return runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            true
+        }.getOrDefault(false)
+    }
+
+    fun openSmartTubeHome(context: Context): Boolean {
+        val installed = runCatching {
+            context.packageManager.getPackageInfo(SMARTTUBE_PACKAGE, 0)
+        }.isSuccess
+        if (!installed) return openApp(context, STOCK_YOUTUBE_PACKAGE)
+        return openSmartTube(context)
+    }
+
+    /**
+     * Открывает экран поиска NoDpiTube с заранее вписанным названием ролика.
+     *
+     * Второй (после прямого videoId) маршрут: NoDpiTube ловит
+     * `https://www.youtube.com/results?search_query=...` и показывает реальные
+     * результаты поиска — служба доступности затем кликает карточку с точным
+     * названием, и ролик включается штатно.
+     */
+    fun openSmartTubeSearch(context: Context, query: String): Boolean {
+        if (query.isBlank()) return openSmartTubeHome(context)
+        val installed = runCatching {
+            context.packageManager.getPackageInfo(SMARTTUBE_PACKAGE, 0)
+        }.isSuccess
+        if (!installed) return openSmartTubeHome(context)
+        val encoded = Uri.encode(query)
+        val uri = Uri.parse("https://www.youtube.com/results?search_query=$encoded")
+        return runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, uri)
+                    .setPackage(SMARTTUBE_PACKAGE)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            Log.i("ChannelsProvider", "NoDpiTube search: $query")
+            true
+        }.getOrElse {
+            Log.w("ChannelsProvider", "search intent rejected: ${it.message}")
+            openSmartTubeHome(context)
+        }
     }
 
     /**

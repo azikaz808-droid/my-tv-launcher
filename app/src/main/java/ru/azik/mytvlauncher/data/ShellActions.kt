@@ -39,6 +39,23 @@ object ShellActions {
 
     fun runRoot(vararg command: String): Boolean = run(SU, ROOT_UID, *command)
 
+    /**
+     * Забирает stdout root-команды как байты (для `cat` файлов другого приложения).
+     * null — процесс не запустился или команда ничего не вернула.
+     */
+    fun captureRoot(vararg command: String, timeoutMs: Long = 4_000L): ByteArray? = try {
+        val process = ProcessBuilder(SU, ROOT_UID, *command)
+            .redirectErrorStream(false)
+            .start()
+        val bytes = process.inputStream.use { it.readBytes() }
+        val finished = process.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        if (!finished) process.destroyForcibly()
+        bytes.takeIf { it.isNotEmpty() }
+    } catch (error: Exception) {
+        Log.w(TAG, "capture failed: ${command.joinToString(" ")}", error)
+        null
+    }
+
     /** KEYCODE_* через root — работает поверх любых приложений. */
     fun keyEvent(code: Int): Boolean = runRoot("input", "keyevent", code.toString())
 

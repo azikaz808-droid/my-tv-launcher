@@ -23,6 +23,7 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Intent
 // AssistantActivity больше не поднимаем: кнопку пульта отдаём системному ассистенту.
 import ru.azik.mytvlauncher.MainActivity
+import ru.azik.mytvlauncher.data.YouTubeFeedScanner
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -50,6 +51,7 @@ class RemoteInputService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        instance = this
         try {
             val metrics = DisplayMetrics()
             val manager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -66,7 +68,10 @@ class RemoteInputService : AccessibilityService() {
             // Фильтр клавиш: физическая кнопка пульта (Google/поиск) приходит сюда
             // раньше системного ассистента и приложений.
             serviceInfo = serviceInfo?.apply {
-                flags = flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+                flags = flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS or
+                        AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                // Ловим и перерисовку контента: лента NoDpiTube живёт в WebView.
+                eventTypes = eventTypes or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
             }
             attachPointer()
             Log.i(TAG, "connected ${screenW.toInt()}x${screenH.toInt()}")
@@ -326,7 +331,20 @@ class RemoteInputService : AccessibilityService() {
         return super.onKeyEvent(event)
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val packageName = event?.packageName?.toString() ?: return
+        if (packageName != YouTubeFeedScanner.PACKAGE) return
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
+                YouTubeFeedScanner.noteWindow(event.className?.toString())
+                // Если пользователь только что выбрал ролик в виджете — ищем его карточку
+                // на открытом экране поиска и жмём; NoDpiTube включит видео сам.
+                YouTubeFeedScanner.tryClickPending(this)
+                YouTubeFeedScanner.capture(this)
+            }
+        }
+    }
 
     override fun onInterrupt() = Unit
 
