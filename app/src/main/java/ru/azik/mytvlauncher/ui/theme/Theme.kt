@@ -250,7 +250,11 @@ val TvThemes: List<TvPalette> =
 
 val DefaultPalette: TvPalette = DarkBlue
 
-fun paletteById(id: String?): TvPalette = TvThemes.firstOrNull { it.id == id } ?: DefaultPalette
+fun paletteById(id: String?): TvPalette {
+    // «black» — исторический/скриптовый алиас чёрной OLED-темы.
+    val normalized = if (id == "black") Oled.id else id
+    return TvThemes.firstOrNull { it.id == normalized } ?: DefaultPalette
+}
 
 val LocalTvPalette = staticCompositionLocalOf { DefaultPalette }
 
