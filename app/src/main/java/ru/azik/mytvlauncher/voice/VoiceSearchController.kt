@@ -82,6 +82,10 @@ class VoiceSearchController(private val context: Context) {
         retryLeft = if (remoteStart) 3 else 1
         this.remoteStart = remoteStart
         startedAt = SystemClock.elapsedRealtime()
+        // Чистим прошлую сессию: зависший recognizer держит микрофон и следующий старт ждёт его таймаут.
+        runCatching { recognizer?.cancel() }
+        releaseHeldRecord("new-start")
+        abandonAudioFocus()
         listen()
     }
 
@@ -96,8 +100,34 @@ class VoiceSearchController(private val context: Context) {
         // поэтому второй и все последующие запуски — включая авто-повтор и
         // повторное нажатие кнопки пульта — получали тишину и ERROR_NO_MATCH(7).
         // Логи 2.6.23 подтвердили: сессия С warmup слышит, БЕЗ warmup — тишина.
+        // Фокус и режим связи забираем ДО прогрева: маршрут входа переключается один раз, а не дважды.
+        requestAudioFocus()
+        releaseAssistantMic()
         warmUpMic { listenNow() }
     }
+
+    /**
+     * Best-effort освобождение микрофона от системного ассистента.
+     *
+     * На Google TV hotword-служба katniss может держать вход эксклюзивно, и SpeechRecognizer
+     * ждёт, пока её сессия закончится (на Streamer это давало 20–30 с до readyForSpeech).
+     * Root не нужен: killBackgroundProcesses доступен обычному приложению и снимает фоновые
+     * процессы ассистента; сам ассистент по кнопке поднимется заново.
+     */
+    private fun releaseAssistantMic() {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager ?: return
+        var killed = 0
+        for (pkg in ASSISTANT_PACKAGES) {
+            val ok = runCatching { am.killBackgroundProcesses(pkg) }.isSuccess
+            if (ok) killed++
+        }
+        Log.i(TAG, "releaseAssistantMic killed=$killed focus=$hasAudioFocus mode=${audioManager?.mode}")
+    }
+
+    private val ASSISTANT_PACKAGES = listOf(
+        "com.google.android.katniss",
+        "com.google.android.googlequicksearchbox",
+    )
 
     /**
      * «Будит» микрофон и ждёт НАСТОЯЩИХ данных.
@@ -150,7 +180,7 @@ class VoiceSearchController(private val context: Context) {
                         )
                         record.startRecording()
                         val buffer = ShortArray(1_600) // ~100 мс при 16 кГц
-                        val deadline = System.currentTimeMillis() + 500
+                        val deadline = System.currentTimeMillis() + 1_200
                         while (System.currentTimeMillis() < deadline) {
                             val read = record.read(buffer, 0, buffer.size)
                             reads++

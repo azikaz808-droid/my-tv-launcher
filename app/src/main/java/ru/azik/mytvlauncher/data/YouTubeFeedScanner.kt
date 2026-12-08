@@ -203,41 +203,64 @@ object YouTubeFeedScanner {
     private fun pairEntries(texts: List<String>): List<YtVideo> {
         val result = LinkedHashMap<String, YtVideo>()
         for (index in texts.indices) {
-            val meta = texts[index]
-            if (!metaLine.containsMatchIn(meta) && !viewsLine.containsMatchIn(meta)) continue
-            if (meta.contains(" • ").not() && meta.length > 60) continue
+            val title = texts[index]
+            if (!isTitle(title)) continue
 
-            val title = (index - 1 downTo maxOf(0, index - 3))
-                .map { texts[it] }
-                .firstOrNull { candidate -> isTitle(candidate) }
-                ?: continue
-
-            val duration = (index + 1..minOf(texts.lastIndex, index + 3))
+            // Длительность обычно строкой выше заголовка (25:34 / title / meta),
+            // но на части прошивок она идёт после заголовка — проверяем оба места.
+            val duration = sequenceOf(index - 1, index + 1, index + 2)
+                .filter { it in texts.indices }
                 .map { texts[it] }
                 .firstOrNull { durationRe.matches(it) }
                 .orEmpty()
 
-            val author = meta.substringBefore(" • ").trim()
-            val views = meta.substringAfter(" • ", "").substringBefore(" • ").trim()
+            // Мета-строка: «канал • 4,5 млн просмотров • 9 мес. назад» либо
+            // «канал   4,5 млн   9 мес. назад» (AOSP14 отдаёт без разделителей-точек).
+            val meta = (index + 1..minOf(texts.lastIndex, index + 3))
+                .map { texts[it] }
+                .firstOrNull { looksLikeMeta(it) }
+                ?: continue
+
             val key = title.lowercase()
             result[key] = YtVideo(
                 id = "",
                 title = title,
-                author = author,
+                author = metaAuthor(meta),
                 thumbnail = "",
                 published = 0L,
-                views = views,
+                views = metaViews(meta),
                 duration = duration,
             )
         }
         return result.values.take(10)
     }
 
+    /** Строка «канал + просмотры + когда» — в любом из известных форматов. */
+    private fun looksLikeMeta(value: String): Boolean {
+        if (value.contains("•")) return true
+        if (value.length > 160) return false
+        if (value.contains("назад", ignoreCase = true) || value.contains("ago", ignoreCase = true)) return true
+        if (value.contains("просмотр", ignoreCase = true) || value.contains("views", ignoreCase = true)) return true
+        return viewsLine.containsMatchIn(value) || metaLine.containsMatchIn(value)
+    }
+
+    private val metaSplit = Regex("\\s{2,}")
+
+    private fun metaAuthor(meta: String): String =
+        meta.split(metaSplit).firstOrNull()?.trim().orEmpty().take(80)
+
+    private fun metaViews(meta: String): String =
+        meta.split(metaSplit).firstOrNull { part ->
+            part.contains("млн", true) || part.contains("тыс", true) ||
+                part.contains("млрд", true) || part.contains("просмотр", true) ||
+                part.contains("views", true) || part.matches(Regex("\\d[\\d\\s.,]*"))
+        }?.trim().orEmpty()
+
     private fun isTitle(candidate: String): Boolean {
         if (candidate.length < 10) return false
         if (uiLabels.any { it.equals(candidate, ignoreCase = true) }) return false
         if (durationRe.matches(candidate)) return false
-        if (metaLine.containsMatchIn(candidate) || viewsLine.containsMatchIn(candidate)) return false
+        if (looksLikeMeta(candidate)) return false
         return candidate.any { it.isLetter() }
     }
 }

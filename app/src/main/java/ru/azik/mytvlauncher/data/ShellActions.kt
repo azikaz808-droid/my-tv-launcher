@@ -39,6 +39,25 @@ object ShellActions {
 
     fun runRoot(vararg command: String): Boolean = run(SU, ROOT_UID, *command)
 
+    @Volatile
+    private var rootChecked: Boolean? = null
+
+    /**
+     * Есть ли на устройстве рабочий root. На Google Streamer `su` отсутствует —
+     * кнопки питания/перезагрузки там бесполезны, и лаунчер их не показывает.
+     */
+    fun hasRoot(): Boolean {
+        rootChecked?.let { return it }
+        val ok = runCatching {
+            captureRoot("id", timeoutMs = 2_000)
+                ?.toString(Charsets.UTF_8)
+                ?.contains("uid=0") == true
+        }.getOrDefault(false)
+        rootChecked = ok
+        Log.i(TAG, "root=$ok")
+        return ok
+    }
+
     /**
      * Забирает stdout root-команды как байты (для `cat` файлов другого приложения).
      * null — процесс не запустился или команда ничего не вернула.
@@ -52,14 +71,15 @@ object ShellActions {
         if (!finished) process.destroyForcibly()
         bytes.takeIf { it.isNotEmpty() }
     } catch (error: Exception) {
-        Log.w(TAG, "capture failed: ${command.joinToString(" ")}", error)
+        // Без root `su` нет — это норма (Streamer), поэтому без стектрейса.
+        Log.w(TAG, "capture failed: ${command.joinToString(" ")}: ${error.message}")
         null
     }
 
     /** KEYCODE_* через root — работает поверх любых приложений. */
     fun keyEvent(code: Int): Boolean = runRoot("input", "keyevent", code.toString())
 
-    fun powerOff(): Boolean = runWithTimeout(8_000L, SU, ROOT_UID, "reboot", "-p")
+    fun powerOff(): Boolean = hasRoot() && runWithTimeout(8_000L, SU, ROOT_UID, "reboot", "-p")
 
-    fun reboot(): Boolean = runWithTimeout(8_000L, SU, ROOT_UID, "reboot")
+    fun reboot(): Boolean = hasRoot() && runWithTimeout(8_000L, SU, ROOT_UID, "reboot")
 }

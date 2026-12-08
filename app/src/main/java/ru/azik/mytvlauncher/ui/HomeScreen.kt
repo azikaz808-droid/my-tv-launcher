@@ -1,5 +1,6 @@
 package ru.azik.mytvlauncher.ui
 
+import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
@@ -30,6 +31,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -56,6 +60,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.Dispatchers
@@ -67,6 +73,7 @@ import ru.azik.mytvlauncher.data.AppRepository
 import ru.azik.mytvlauncher.data.ChannelsProvider
 import ru.azik.mytvlauncher.data.CryptoProvider
 import ru.azik.mytvlauncher.data.CryptoSnapshot
+import ru.azik.mytvlauncher.data.HomeRole
 import ru.azik.mytvlauncher.data.NetworkKind
 import ru.azik.mytvlauncher.data.MoviesProvider
 import ru.azik.mytvlauncher.data.NetworkStatus
@@ -140,17 +147,20 @@ fun HomeScreen(
     val context = LocalContext.current
     var themeId by remember { mutableStateOf(readPrefs(context).theme) }
     MyTvLauncherTheme(paletteById(themeId)) {
-        HomeContent(
-            remoteUrl = remoteUrl,
-            onOpenApp = onOpenApp,
-            onLaunchIntent = onLaunchIntent,
-            onToast = onToast,
-            onOpenWifi = onOpenWifi,
-            onThemeChange = { themeId = it },
-            voiceTrigger = voiceTrigger,
-            voiceFromRemote = voiceFromRemote,
-            voiceSettleMs = voiceSettleMs,
-        )
+        // Пропорциональный макет на 1080p/320 dpi (Google Streamer), 4K и 720p.
+        TvAdaptive {
+            HomeContent(
+                remoteUrl = remoteUrl,
+                onOpenApp = onOpenApp,
+                onLaunchIntent = onLaunchIntent,
+                onToast = onToast,
+                onOpenWifi = onOpenWifi,
+                onThemeChange = { themeId = it },
+                voiceTrigger = voiceTrigger,
+                voiceFromRemote = voiceFromRemote,
+                voiceSettleMs = voiceSettleMs,
+            )
+        }
     }
 }
 
@@ -173,9 +183,16 @@ private suspend fun enrichThumbs(
     withContext(Dispatchers.IO) {
         cached.take(12)
             .filter { it.thumbnail.isBlank() }
-            .forEach { video ->
-                YouTubeResolver.resolve(context, video.title)?.let { id ->
-                    filled[video.title] = video.copy(id = id, thumbnail = YouTubeResolver.thumbUrl(id))
+            .chunked(3)
+            .forEach { chunk ->
+                coroutineScope {
+                    chunk.map { video ->
+                        async {
+                            YouTubeResolver.resolve(context, video.title)?.let { id ->
+                                filled[video.title] = video.copy(id = id, thumbnail = YouTubeResolver.thumbUrl(id))
+                            }
+                        }
+                    }.awaitAll()
                 }
             }
     }
@@ -251,6 +268,16 @@ private fun HomeContent(
 
     val voiceController = remember { VoiceSearchController(context) }
     val scope = rememberCoroutineScope()
+
+    // На Streamer нет root: кнопки питания/перезагрузки через su там бесполезны —
+    // показываем их только при реальном root (пользователь сможет выключить пультом).
+    val hasRoot = remember { ShellActions.hasRoot() }
+    // Android 14 не отдаёт роль HOME автоматически: просим подтвердить выбор один раз и
+    // запоминаем в prefs. Иначе после каждого холодного старта (в т.ч. после HOME-перехвата
+    // службой доступности) диалог всплывал заново и закрывал рабочий стол.
+    val homePrefs = remember { context.getSharedPreferences("launcher_ui", Context.MODE_PRIVATE) }
+    var showHomePrompt by remember { mutableStateOf(false) }
+    var homePromptShown by remember { mutableStateOf(homePrefs.getBoolean("home_prompt_shown", false)) }
 
     // Режим текущей голосовой сессии (пульт или экран). Раньше он брался из
     // voiceFromRemote, которая остаётся true навсегда после первого нажатия пульта,
@@ -421,15 +448,34 @@ private fun HomeContent(
             videos = enrichThumbs(context, videos)
         }
         if (prefs.has("movies_seena") || prefs.has("movies_alpac")) {
-            withContext(Dispatchers.IO) { MoviesProvider.fetch(context, prefs.tmdbToken, "new") }
-                ?.let { movies = it }
-            withContext(Dispatchers.IO) { MoviesProvider.fetch(context, prefs.tmdbToken, "top") }
-                ?.let { topMovies = it }
-            // Основной источник — нативные подборки Watch Next (если выдано READ_TV_LISTINGS).
-            withContext(Dispatchers.IO) { TvListingsProvider.load(context, "com.seena.app") }
-                .takeIf { it.isNotEmpty() }?.let { seenaTv = it }
-            withContext(Dispatchers.IO) { TvListingsProvider.load(context, "cc.alcopa.tv") }
-                .takeIf { it.isNotEmpty() }?.let { alpacTv = it }
+            suspend fun refreshMovies() {
+                withContext(Dispatchers.IO) { MoviesProvider.fetch(context, prefs.tmdbToken, "new") }
+                    ?.let { movies = it }
+                withContext(Dispatchers.IO) { MoviesProvider.fetch(context, prefs.tmdbToken, "top") }
+                    ?.let { topMovies = it }
+                // Основной источник — нативные подборки Watch Next (если выдано READ_TV_LISTINGS).
+                withContext(Dispatchers.IO) { TvListingsProvider.load(context, "com.seena.app") }
+                    .takeIf { it.isNotEmpty() }?.let { seenaTv = it }
+                withContext(Dispatchers.IO) { TvListingsProvider.load(context, "cc.alcopa.tv") }
+                    .takeIf { it.isNotEmpty() }?.let { alpacTv = it }
+                android.util.Log.i(
+                    "MoviesWidget",
+                    "watchnext seena=${seenaTv.size} alpac=${alpacTv.size} tmdb=${movies.size}/${topMovies.size}",
+                )
+            }
+            refreshMovies()
+            // На Android 14 TvProvider часто закрыт даже при выданном READ_TV_LISTINGS.
+            // Если каталог пуст (или сеть поднялась позже), повторяем TMDB/TVMaze через 6 с.
+            if (movies.isEmpty() && topMovies.isEmpty()) {
+                delay(6_000)
+                refreshMovies()
+            }
+            // VPN/сеть на Google TV поднимаются не сразу: обновляем каталог раз в 10 минут,
+            // чтобы виджеты Seena/Alpac сами заполнились без перезапуска лаунчера.
+            while (true) {
+                delay(10 * 60_000)
+                refreshMovies()
+            }
         }
     }
 
@@ -443,6 +489,11 @@ private fun HomeContent(
                 hiddenKeys = TilePrefs.loadHidden(context)
                 orderKeys = TilePrefs.loadOrder(context)
                 extraKeys = TilePrefs.loadExtra(context)
+                if (!homePromptShown && !HomeRole.isHome(context)) {
+                    homePromptShown = true
+                    homePrefs.edit().putBoolean("home_prompt_shown", true).apply()
+                    showHomePrompt = true
+                }
                 if (prefs.has("youtube")) {
                     // Вернулись с экрана NoDpiTube — подхватываем обновлённую главную ленту.
                     scope.launch(Dispatchers.IO) {
@@ -543,20 +594,24 @@ private fun HomeContent(
                 ) { onOpenWifi() }
                 Spacer(Modifier.width(12.dp))
                 SquareChip(LauncherIcons.Gear, tint = palette.textPrimary, alpha = chipAlpha) { showSettings = true }
-                Spacer(Modifier.width(12.dp))
-                SquareChip(LauncherIcons.Power, tint = palette.down, alpha = chipAlpha) {
-                    if (ShellActions.powerOff()) {
-                        onToast("Выключаю приставку…")
-                    } else {
-                        onToast("Нет root — выключение недоступно")
+                // На сертифицированных устройствах (Google Streamer) root нет —
+                // su-команды не работают, поэтому кнопки не показываем вовсе.
+                if (hasRoot) {
+                    Spacer(Modifier.width(12.dp))
+                    SquareChip(LauncherIcons.Power, tint = palette.down, alpha = chipAlpha) {
+                        if (ShellActions.powerOff()) {
+                            onToast("Выключаю приставку…")
+                        } else {
+                            onToast("Не удалось выключить — используйте пульт")
+                        }
                     }
-                }
-                Spacer(Modifier.width(12.dp))
-                SquareChip(LauncherIcons.Reboot, tint = palette.accent, alpha = chipAlpha) {
-                    if (ShellActions.reboot()) {
-                        onToast("Перезагружаю…")
-                    } else {
-                        onToast("Нет root — перезагрузка недоступна")
+                    Spacer(Modifier.width(12.dp))
+                    SquareChip(LauncherIcons.Reboot, tint = palette.accent, alpha = chipAlpha) {
+                        if (ShellActions.reboot()) {
+                            onToast("Перезагружаю…")
+                        } else {
+                            onToast("Не удалось перезагрузить — используйте пульт")
+                        }
                     }
                 }
             }
@@ -632,6 +687,13 @@ private fun HomeContent(
                                         accent = accent,
                                         cards = cards,
                                         modifier = Modifier.fillMaxSize(),
+                                        emptyTitle = if (isAlpac) "Открыть ALPAC" else "Открыть Seena",
+                                        emptyHint = "Нет данных Watch Next",
+                                        onEmptyClick = {
+                                            scope.launch(Dispatchers.IO) {
+                                                ChannelsProvider.openApp(context, packageName)
+                                            }
+                                        },
                                     ) { card ->
                                         if (card.intentUri.isNotBlank()) {
                                             ChannelsProvider.openListing(
@@ -822,6 +884,50 @@ private fun HomeContent(
                 onClose = { showSettings = false },
                 onToast = onToast,
             )
+        }
+
+        if (showHomePrompt && !HomeRole.isHome(context)) {
+            // Android 14 (Google Streamer) сам не назначает лаунчер: просим подтвердить.
+            Dialog(
+                onDismissRequest = { showHomePrompt = false },
+                properties = DialogProperties(usePlatformDefaultWidth = false),
+            ) {
+                GlassSurface(
+                    focused = true,
+                    tint = palette.cardTop.copy(alpha = 0.97f),
+                    modifier = Modifier.fillMaxWidth(0.64f),
+                ) {
+                    Column(Modifier.padding(horizontal = 26.dp, vertical = 22.dp)) {
+                        Text(
+                            "Сделать «Мой ТВ» домашним экраном?",
+                            color = palette.textPrimary,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "Android 14 не меняет лаунчер без подтверждения. Выберите «Мой ТВ» — " +
+                                "приставка будет включаться сразу на нашем экране.",
+                            color = palette.textSecondary,
+                            fontSize = 15.sp,
+                        )
+                        Spacer(Modifier.height(20.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            FocusPill(onClick = {
+                                showHomePrompt = false
+                                if (!HomeRole.request(context)) {
+                                    onToast("Не удалось открыть выбор лаунчера")
+                                }
+                            }) {
+                                Text("Выбрать домашним", color = palette.textPrimary, fontSize = 16.sp)
+                            }
+                            FocusPill(onClick = { showHomePrompt = false }) {
+                                Text("Позже", color = palette.textSecondary, fontSize = 16.sp)
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         if (voiceVisible) {

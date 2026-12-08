@@ -191,8 +191,10 @@ fun AppTile(
     val scope = rememberCoroutineScope()
     var longPressFired by remember { mutableStateOf(false) }
     var longPressJob by remember { mutableStateOf<Job?>(null) }
+    // Иконка должна помещаться в плитку 136dp (HomeScreen.TileSize), иначе при
+    // фокусе она обрезается — на 4K/320 dpi это выглядело как «сплющенные» плитки.
     val iconSize = when {
-        !showLabel -> 150.dp
+        !showLabel -> 124.dp
         compact -> 104.dp
         else -> 132.dp
     }

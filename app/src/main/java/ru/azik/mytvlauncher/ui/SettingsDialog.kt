@@ -44,6 +44,7 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import ru.azik.mytvlauncher.data.AppEntry
+import ru.azik.mytvlauncher.data.HomeRole
 import ru.azik.mytvlauncher.ui.theme.LocalTvPalette
 import ru.azik.mytvlauncher.ui.theme.TvThemes
 
@@ -196,6 +197,25 @@ fun SettingsDialog(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text("Редактировать плитки", color = palette.textPrimary, fontSize = 16.sp)
+                }
+
+                Spacer(Modifier.height(14.dp))
+                SectionTitle("Домашний экран")
+                val homeAssigned = HomeRole.isHome(context)
+                Text(
+                    text = if (homeAssigned) "Назначен: «Мой ТВ» — кнопка HOME открывает лаунчер"
+                    else "Не назначен — Android 14 не меняет лаунчер без подтверждения",
+                    color = if (homeAssigned) palette.accent else palette.down,
+                    fontSize = 15.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+                FocusPill(
+                    onClick = {
+                        if (!HomeRole.request(context)) onToast("Не удалось открыть выбор лаунчера")
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Сделать домашним экраном", color = palette.textPrimary, fontSize = 16.sp)
                 }
 
                 Spacer(Modifier.height(14.dp))

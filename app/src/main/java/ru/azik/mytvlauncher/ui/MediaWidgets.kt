@@ -123,8 +123,18 @@ private fun CardHeader(title: String, pill: String? = null, dotColor: Color = Co
 private fun rememberThumb(context: android.content.Context, key: String, url: String?): ImageBitmap? {
     var bitmap by remember(key) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(key, url) {
-        if (!url.isNullOrBlank()) {
-            bitmap = RemoteCoinIcons.load(context, key, url)
+        if (url.isNullOrBlank()) {
+            android.util.Log.d("MediaThumb", "no url for $key")
+            return@LaunchedEffect
+        }
+        // На Streamer Wi-Fi просыпается позже первого кадра: три попытки вместо одной.
+        repeat(3) { attempt ->
+            RemoteCoinIcons.load(context, key, url)?.let {
+                bitmap = it
+                return@LaunchedEffect
+            }
+            android.util.Log.d("MediaThumb", "miss $key attempt=${attempt + 1}")
+            kotlinx.coroutines.delay(3_000)
         }
     }
     return bitmap
@@ -299,28 +309,29 @@ private fun YouTubeRow(
                 Image(thumb, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
                 // У ленты, снятой со службы доступности, нет ссылки на обложку — рисуем
-                // самостоятельную плитку: ранг + инициал канала. Выглядит намеренно, не как сбой.
+                // спокойную тёмную плитку с красным «play» и номером: это не сбой, а
+                // осознанный плейсхолдер (красные прямоугольники на Streamer выглядели как ошибка).
                 Box(
                     Modifier
                         .fillMaxSize()
                         .background(
                             Brush.linearGradient(
-                                listOf(Color(0xFFB3261E), Color(0xFF57100B), Color(0xFF1A0605)),
+                                listOf(Color(0xFF2B303A), Color(0xFF161A22)),
                             )
                         ),
                 )
                 Text(
                     "${index + 1}",
-                    color = Color(0xCCFFFFFF),
-                    fontSize = 20.sp,
+                    color = Color(0x80FFFFFF),
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.Black,
                     modifier = Modifier.align(Alignment.TopStart).padding(start = 6.dp, top = 2.dp),
                 )
                 Text(
-                    video.author.trim().take(1).uppercase().ifBlank { "▶" },
-                    color = Color(0x66FFFFFF),
-                    fontSize = 34.sp,
-                    fontWeight = FontWeight.Black,
+                    "▶",
+                    color = Color(0xCCFF4D4D),
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.Center),
                 )
             }
@@ -373,6 +384,9 @@ fun MoviesWidget(
     accent: Color,
     cards: List<MovieCard>,
     modifier: Modifier = Modifier,
+    emptyTitle: String = "",
+    emptyHint: String = "",
+    onEmptyClick: (() -> Unit)? = null,
     onClick: (MovieCard) -> Unit,
 ) {
     MediaCard(modifier) {
@@ -380,8 +394,12 @@ fun MoviesWidget(
             CardHeader(title, pill, dotColor = accent)
             Spacer(Modifier.height(10.dp))
             if (cards.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Нет данных — проверьте сеть", style = mediaSubtitle)
+                if (onEmptyClick != null && emptyTitle.isNotBlank()) {
+                    EmptyAppBanner(emptyTitle, emptyHint, accent, onEmptyClick)
+                } else {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("Нет данных — проверьте сеть", style = mediaSubtitle)
+                    }
                 }
             } else {
                 LazyRow(
@@ -393,6 +411,60 @@ fun MoviesWidget(
                         MoviePoster(card, accent, onClick)
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Большой баннер-заглушка, когда Watch Next и каталог пусты: красивая плитка «Открыть <приложение>».
+ * Клик открывает само приложение, а не карточку фильма.
+ */
+@Composable
+private fun EmptyAppBanner(
+    title: String,
+    hint: String,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(3.dp)
+            .graphicsLayer {
+                scaleX = if (focused) 1.02f else 1f
+                scaleY = if (focused) 1.02f else 1f
+            }
+            .shadow(
+                elevation = if (focused) 18.dp else 0.dp,
+                shape = RoundedCornerShape(18.dp),
+                ambientColor = accent,
+                spotColor = accent,
+            )
+            .clip(RoundedCornerShape(18.dp))
+            .background(
+                androidx.compose.ui.graphics.Brush.linearGradient(
+                    listOf(accent.copy(alpha = 0.55f), Color(0xFF0B1017)),
+                ),
+            )
+            .border(
+                width = if (focused) 4.dp else 1.dp,
+                color = if (focused) accent else Color(0x44FFFFFF),
+                shape = RoundedCornerShape(18.dp),
+            )
+            .clickable(interactionSource = interaction, indication = null) { onClick() }
+            .focusable(interactionSource = interaction),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("▶", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            if (hint.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(hint, color = Color(0xCCFFFFFF), fontSize = 12.sp)
             }
         }
     }

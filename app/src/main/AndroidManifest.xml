@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Микрофон пульта отдаётся приложению только в режиме MODE_IN_COMMUNICATION. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Best-effort освобождение микрофона от фоновых процессов системного ассистента. -->
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
     <uses-permission android:name="android.permission.READ_TV_LISTINGS" />
     <!-- Видимость всех установленных приложений (в т.ч. «Витрина ТВ»). -->
     <uses-permission
@@ -80,6 +82,8 @@
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|uiMode"
             android:exported="true"
             android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:alwaysRetainTaskState="true"
             android:screenOrientation="landscape">
 
             <intent-filter>
@@ -87,7 +91,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <intent-filter>
+            <!-- priority=1000: на Google TV стоковый launcherx объявляет HOME с priority=2.
+                 Без явного приоритета resolve-activity выбирает его, даже когда роль HOME
+                 выдана нашему лаунчеру (проверено на Streamer, Android 14). -->
+            <intent-filter android:priority="1000">
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />

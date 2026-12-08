@@ -65,6 +65,10 @@ class MainActivity : ComponentActivity() {
             voiceTrigger = 1
         }
         ensureAccessibilityService()
+        android.util.Log.i(
+            "HomeRole",
+            "isHome=${ru.azik.mytvlauncher.data.HomeRole.isHome(this)} a11y=${RemoteInputService.instance != null}",
+        )
         // Скрипт-обёртка для эмуляции «Голоса» должна лежать в filesDir до первого нажатия.
         VoiceButtonScript.ensure(this)
 
@@ -287,6 +291,13 @@ class MainActivity : ComponentActivity() {
             ).orEmpty()
         }.getOrDefault("")
         if (enabled && current.contains(service)) return
+
+        // Без root settings put secure недоступен: не плодим висящие su-процессы,
+        // а просто фиксируем статус (кнопка в настройках ведёт в спец. возможности).
+        if (!ShellActions.hasRoot()) {
+            android.util.Log.i("AccessibilityFix", "no root: service=$service enabled=$enabled bound=${current.contains(service)}")
+            return
+        }
 
         Thread({
             val putService = ShellActions.runRoot(

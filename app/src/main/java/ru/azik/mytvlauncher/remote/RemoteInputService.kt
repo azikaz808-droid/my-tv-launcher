@@ -10,6 +10,7 @@ import android.graphics.Path
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Handler
+import android.os.SystemClock
 import android.os.Looper
 import android.util.DisplayMetrics
 import android.util.Log
@@ -48,6 +49,8 @@ class RemoteInputService : AccessibilityService() {
     private var screenW = 1920f
     private var screenH = 1080f
     private var attached = false
+    private var lastEventLogAt = 0L
+    private var lastHomeStealAt = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -319,6 +322,13 @@ class RemoteInputService : AccessibilityService() {
             Log.d(TAG_KEY, "injected key ${event.keyCode} — pass through")
             return super.onKeyEvent(event)
         }
+        // HOME перехватываем: на Google TV система назначает своим лаунчером launcherx и не даёт
+        // сменить его ни role, ни set-home-activity. Возвращаем на экран наш лаунчер сами.
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_HOME) {
+            val ok = bringLauncherToFront()
+            Log.i(TAG_KEY, "HOME intercepted, launcher=$ok")
+            if (ok) return true
+        }
         if (event.action == KeyEvent.ACTION_DOWN) {
             Log.d(
                 TAG_KEY,
@@ -333,7 +343,21 @@ class RemoteInputService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val packageName = event?.packageName?.toString() ?: return
+        // Стоковый лаунчер вылез на передний план (нажат Home/перезагрузка) — сразу возвращаем наш.
+        if (packageName in STEAL_PACKAGES && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            bringLauncherToFront()
+            return
+        }
         if (packageName != YouTubeFeedScanner.PACKAGE) return
+        // Диагностика ленты: раз в 5 с пишем, что событие вообще дошло до службы.
+        val now = System.currentTimeMillis()
+        if (now - lastEventLogAt > 5_000) {
+            lastEventLogAt = now
+            android.util.Log.d(
+                "YouTubeFeed",
+                "event type=${event.eventType} cls=${event.className} root=${rootInActiveWindow != null}",
+            )
+        }
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
@@ -343,6 +367,27 @@ class RemoteInputService : AccessibilityService() {
                 YouTubeFeedScanner.tryClickPending(this)
                 YouTubeFeedScanner.capture(this)
             }
+        }
+    }
+
+    /** Возвращает наш лаунчер на передний план; false — нечего/нельзя (cooldown, экран выключен, уже мы). */
+    private fun bringLauncherToFront(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastHomeStealAt < 1_200) return false
+        val pm = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        if (pm != null && !pm.isInteractive) return false
+        if (rootInActiveWindow?.packageName?.toString() == packageName) return false
+        lastHomeStealAt = now
+        return runCatching {
+            startActivity(
+                Intent(this, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                },
+            )
+            true
+        }.getOrElse {
+            Log.w(TAG_KEY, "start launcher failed: ${it.message}")
+            false
         }
     }
 
@@ -381,6 +426,13 @@ class RemoteInputService : AccessibilityService() {
 
     companion object {
         private const val TAG = "RemoteInputService"
+
+        /** Пакеты стоковых лаунчеров Google TV: как только один из них вышел вперёд — возвращаем наш. */
+        private val STEAL_PACKAGES = setOf(
+            "com.google.android.apps.tv.launcherx",
+            "com.google.android.tvlauncher",
+            "com.google.android.tungsten.setupwraith",
+        )
         private const val TAG_KEY = "KeyCapture"
 
         /** Коды «голосовой» кнопки: SEARCH 84, ASSIST 219, VOICE_ASSIST 231, HEADSETHOOK 79. */

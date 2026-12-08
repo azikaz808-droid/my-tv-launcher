@@ -94,9 +94,20 @@ object YouTubeResolver {
     }
 
     private fun searchIdOnce(title: String): String? {
-        direct(title)?.let { return it }
+        innertube(title)?.let { return it }
         return proxied(title)
     }
+
+    /** POST к innertube без HTML-страницы (быстро и без прокси). */
+    private fun innertube(title: String): String? =
+        runCatching { postInnerTube(title, false) }
+            .onFailure { Log.w(TAG, "innertube failed: ${it.message}") }
+            .getOrNull()
+            ?.let { body ->
+                val hit = videoIdRegex.find(body)
+                Log.i(TAG, "json len=${body.length} hit=${hit?.value}")
+                hit?.groupValues?.get(1)
+            }
 
     /** Пробуем ходить напрямую, а если YouTube отдаёт пусто — через прокси NoDpiTube. */
     private fun direct(title: String): String? {
@@ -139,15 +150,15 @@ object YouTubeResolver {
     private fun get(url: String): String {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = 5_000
-            readTimeout = 7_000
+            connectTimeout = 3_000
+            readTimeout = 5_000
             setRequestProperty("User-Agent", UA)
             setRequestProperty("Accept-Language", "ru-RU,ru;q=0.9,en;q=0.8")
             setRequestProperty("Accept-Encoding", "identity")
             setRequestProperty("Cookie", "SOCS=CAI; CONSENT=YES+cb")
         }
         try {
-            Log.d(TAG, "GET ${url.take(80)} code=${conn.responseCode}")
+            Log.i(TAG, "GET ${url.take(80)} code=${conn.responseCode}")
             if (conn.responseCode !in 200..299) return ""
             return readUrl(conn)
         } finally {
@@ -167,8 +178,8 @@ object YouTubeResolver {
             target.openConnection()
         } as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = 5_000
-            readTimeout = 7_000
+            connectTimeout = 2_500
+            readTimeout = 3_500
             doOutput = true
             setRequestProperty("User-Agent", UA)
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
