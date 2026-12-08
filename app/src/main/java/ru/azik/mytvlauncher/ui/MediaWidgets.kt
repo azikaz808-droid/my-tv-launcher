@@ -684,6 +684,9 @@ private fun NewsCard(item: NewsItem, onOpen: (NewsItem) -> Unit) {
     val context = LocalContext.current
     val palette = LocalTvPalette.current
     val image = rememberThumb(context, "news-${item.url.hashCode()}", item.imageUrl)
+    // Мелкий превью (меньше 500px по ширине) на большом виджете выглядит мыльным
+    // пятном — лучше фирменная подложка с иконкой газеты.
+    val tiny = image != null && image.width in 1..499
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
 
@@ -716,7 +719,7 @@ private fun NewsCard(item: NewsItem, onOpen: (NewsItem) -> Unit) {
             .clickable(interactionSource = interaction, indication = null) { onOpen(item) }
             .focusable(interactionSource = interaction),
     ) {
-        if (image != null) {
+        if (image != null && !tiny) {
             Image(
                 bitmap = image,
                 contentDescription = null,
@@ -736,15 +739,15 @@ private fun NewsCard(item: NewsItem, onOpen: (NewsItem) -> Unit) {
                     ),
                 ),
         )
-        if (image == null) {
+        if (image == null || tiny) {
             Icon(
                 imageVector = LauncherIcons.Newspaper,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.85f),
+                tint = Color.White.copy(alpha = if (tiny) 0.55f else 0.85f),
                 modifier = Modifier
-                    .align(Alignment.TopStart)
+                    .align(if (tiny) Alignment.Center else Alignment.TopStart)
                     .padding(12.dp)
-                    .size(26.dp),
+                    .size(if (tiny) 64.dp else 26.dp),
             )
         }
         Column(

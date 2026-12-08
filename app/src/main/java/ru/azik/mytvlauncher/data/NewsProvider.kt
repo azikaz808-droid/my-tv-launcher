@@ -143,7 +143,7 @@ object NewsProvider {
             instanceFollowRedirects = true
             setRequestProperty(
                 "User-Agent",
-                "Mozilla/5.0 (Linux; Android 14; Google Streamer) MyTvLauncher/3.3",
+                "Mozilla/5.0 (Linux; Android 14; Google Streamer) MyTvLauncher/3.5",
             )
         }
         try {
@@ -165,9 +165,21 @@ object NewsProvider {
         var inItem = false
         var title = ""
         var link = ""
-        var image = ""
+        // Обложку выбираем не «первую попавшуюся», а самую крупную:
+        // media:content (полный размер) → media:thumbnail (превью 480px) → enclosure → <img>.
+        var contentImage = ""
+        var contentWidth = 0
+        var thumbImage = ""
+        var thumbWidth = 0
+        var enclosureImage = ""
         var description = ""
         var publishedAt = 0L
+
+        fun pick(url: String, width: Int, current: String, currentWidth: Int): Boolean {
+            if (url.isBlank()) return false
+            if (current.isBlank()) return true
+            return width > currentWidth
+        }
 
         while (parser.eventType != XmlPullParser.END_DOCUMENT) {
             when (parser.eventType) {
@@ -176,7 +188,11 @@ object NewsProvider {
                         inItem = true
                         title = ""
                         link = ""
-                        image = ""
+                        contentImage = ""
+                        contentWidth = 0
+                        thumbImage = ""
+                        thumbWidth = 0
+                        enclosureImage = ""
                         description = ""
                         publishedAt = 0L
                     }
@@ -201,13 +217,27 @@ object NewsProvider {
 
                     "enclosure" -> if (inItem) {
                         val url = parser.getAttributeValue(null, "url")
-                        if (!url.isNullOrBlank()) image = url
+                        val type = parser.getAttributeValue(null, "type") ?: ""
+                        if (!url.isNullOrBlank() && (type.startsWith("image") || type.isBlank())) {
+                            if (enclosureImage.isBlank()) enclosureImage = url
+                        }
                     }
 
-                    // media:content / media:thumbnail (RSS) и media:group (YouTube-style).
+                    // media:content (полный размер) и media:thumbnail (превью 480px).
                     "content", "thumbnail" -> if (inItem) {
                         val url = parser.getAttributeValue(null, "url")
-                        if (!url.isNullOrBlank() && image.isBlank()) image = url
+                        val width = parser.getAttributeValue(null, "width")?.toIntOrNull() ?: 0
+                        if (!url.isNullOrBlank()) {
+                            if (parser.name.substringAfter(':').equals("thumbnail", true)) {
+                                if (pick(url, width, thumbImage, thumbWidth)) {
+                                    thumbImage = url
+                                    thumbWidth = width
+                                }
+                            } else if (pick(url, width, contentImage, contentWidth)) {
+                                contentImage = url
+                                contentWidth = width
+                            }
+                        }
                     }
 
                     "description", "summary" -> if (inItem) {
@@ -221,11 +251,13 @@ object NewsProvider {
                 ) {
                     inItem = false
                     if (title.isNotBlank() && link.isNotBlank()) {
+                        val best = contentImage.ifBlank { thumbImage }.ifBlank { enclosureImage }
+                            .ifBlank { imageFromHtml(description) }
                         out += NewsItem(
                             title = title,
                             source = source.title,
                             url = link,
-                            imageUrl = image.ifBlank { imageFromHtml(description) },
+                            imageUrl = best,
                             publishedAt = publishedAt,
                         )
                     }
@@ -236,10 +268,25 @@ object NewsProvider {
         return out
     }
 
+    /** Самый крупный <img> из description: у BBC, например, thumbnail мелкий, а в HTML есть 1024px. */
     private fun imageFromHtml(html: String): String {
         if (html.isBlank()) return ""
-        val match = Regex("""<img[^>]+src=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(html)
-        return match?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        val tags = Regex("""<img[^>]*>""", RegexOption.IGNORE_CASE).findAll(html)
+        var best = ""
+        var bestWidth = -1
+        for (tag in tags) {
+            val raw = tag.value
+            val src = Regex("""src=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+                .find(raw)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+            if (src.isBlank()) continue
+            val width = Regex("""width=["']?(\d+)""", RegexOption.IGNORE_CASE)
+                .find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+            if (best.isBlank() || width > bestWidth) {
+                best = src
+                bestWidth = width
+            }
+        }
+        return best
     }
 
     private fun parseDate(raw: String?): Long {

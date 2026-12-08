@@ -156,6 +156,51 @@ fun SettingsDialog(
                 }
 
                 Spacer(Modifier.height(10.dp))
+                SectionTitle("Карусель виджетов")
+                Text(
+                    text = "Авто-переключение виджетов",
+                    color = palette.textPrimary,
+                    fontSize = 16.sp,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = 8.dp),
+                ) {
+                    listOf(5, 10, 15, 30, 0).forEach { seconds ->
+                        val selected = prefs.carouselSeconds == seconds
+                        FocusPill(
+                            onClick = { onPrefsChange(prefs.copy(carouselSeconds = seconds)) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                text = if (seconds == 0) "Выкл" else "$seconds с",
+                                color = if (selected) palette.focus else palette.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = "◀ ▶ — листать вручную (авто-смена останавливается), ▼ — войти в виджет, BACK — назад.",
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+
+                Spacer(Modifier.height(8.dp))
+                ToggleRow(
+                    title = "Агрессивный перехват Home (Google TV)",
+                    checked = prefs.aggressiveHome,
+                    onChange = { onPrefsChange(prefs.copy(aggressiveHome = it)) },
+                )
+                Text(
+                    text = "Стоковый launcherx вышел вперёд — лаунчер сразу возвращает свой экран.",
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                )
+
+                Spacer(Modifier.height(10.dp))
                 Text(
                     text = "Прозрачность виджетов",
                     color = palette.textPrimary,

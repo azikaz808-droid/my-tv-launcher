@@ -4,6 +4,18 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -115,6 +127,10 @@ data class LauncherPrefs(
     val tmdbToken: String = "",
     /** Включённые RSS-источники новостей (NewsProvider.SOURCES). */
     val newsSources: List<String> = NewsProvider.DEFAULT_SOURCES,
+    /** Интервал авто-переключения карусели виджетов, секунды; 0 — выключено. */
+    val carouselSeconds: Int = 10,
+    /** Агрессивный перехват Home для Google TV: window-state launcherx → сразу наш экран. */
+    val aggressiveHome: Boolean = true,
 ) {
     fun has(id: String) = id in widgets
 }
@@ -648,16 +664,137 @@ private fun HomeContent(
 
             if (prefs.widgets.isNotEmpty()) {
                 val alpha = prefs.widgetOpacity.coerceIn(0.10f, 1f)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 28.dp),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    prefs.widgets.take(MAX_WIDGETS).forEach { id ->
-                        val cell = Modifier.weight(1f).height(WidgetHeight)
-                        Box(cell.alpha(alpha)) {
+                val ids = prefs.widgets.take(MAX_WIDGETS)
+                var widgetIndex by remember(ids) { mutableIntStateOf(0) }
+                var manual by remember { mutableStateOf(false) }
+                var insideWidget by remember { mutableStateOf(false) }
+                var boxFocused by remember { mutableStateOf(false) }
+                val carouselFocus = remember { FocusRequester() }
+                val focusManager = LocalFocusManager.current
+                val currentId = ids[widgetIndex.coerceIn(0, ids.lastIndex)]
+
+                // Фокус после старта ставим на карусель, чтобы D-pad сразу листал виджеты.
+                // Плитки приложений тоже просят фокус при появлении — поэтому несколько попыток.
+                LaunchedEffect(Unit) {
+                    repeat(12) {
+                        delay(250)
+                        if (!boxFocused) runCatching { carouselFocus.requestFocus() }
+                    }
+                }
+
+                // Пока фокус не внутри виджета и пользователь не листал вручную — карусель
+                // сама плавно меняет виджеты (интервал задаётся в настройках).
+                LaunchedEffect(prefs.carouselSeconds, manual, insideWidget, ids.size) {
+                    if (prefs.carouselSeconds <= 0 || manual || insideWidget || ids.size < 2) return@LaunchedEffect
+                    while (true) {
+                        delay(prefs.carouselSeconds * 1000L)
+                        widgetIndex = (widgetIndex + 1) % ids.size
+                    }
+                }
+
+                // BACK из содержимого виджета возвращает фокус на уровень карусели, а не выходит из лаунчера.
+                BackHandler(enabled = insideWidget) {
+                    insideWidget = false
+                    runCatching { carouselFocus.requestFocus() }
+                }
+
+                Column(Modifier.fillMaxWidth()) {
+                    // Точки-индикаторы появляются, когда карусель листают вручную или вошли внутрь.
+                    if (manual || insideWidget) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(18.dp)
+                                .padding(bottom = 8.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ids.indices.forEach { i ->
+                                Box(
+                                    Modifier
+                                        .padding(horizontal = 3.dp)
+                                        .size(if (i == widgetIndex) 9.dp else 6.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (i == widgetIndex) palette.accent
+                                            else palette.textSecondary.copy(alpha = 0.35f),
+                                        ),
+                                )
+                            }
+                        }
+                    }
+                    // Невидимый «якорь» фокуса на уровне карусели: держит D-pad на виджетах,
+                    // а DOWN отправляет фокус внутрь содержимого (на карточки).
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .focusRequester(carouselFocus)
+                            .onFocusChanged { boxFocused = it.isFocused }
+                            .onPreviewKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                android.util.Log.d(
+                                    "Carousel",
+                                    "key=${event.key} idx=$widgetIndex size=${ids.size} manual=$manual inside=$insideWidget",
+                                )
+                                when (event.key) {
+                                    Key.DirectionLeft -> {
+                                        if (ids.size < 2) return@onPreviewKeyEvent false
+                                        manual = true
+                                        widgetIndex = (widgetIndex - 1 + ids.size) % ids.size
+                                        true
+                                    }
+
+                                    Key.DirectionRight -> {
+                                        if (ids.size < 2) return@onPreviewKeyEvent false
+                                        manual = true
+                                        widgetIndex = (widgetIndex + 1) % ids.size
+                                        true
+                                    }
+
+                                    Key.DirectionUp -> {
+                                        manual = true
+                                        false
+                                    }
+
+                                    Key.DirectionDown -> {
+                                        focusManager.moveFocus(FocusDirection.Down)
+                                        true
+                                    }
+
+                                    else -> false
+                                }
+                            }
+                            .focusable(),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 28.dp)
+                            .height(WidgetHeight)
+                            .alpha(alpha)
+                            .onFocusChanged { state ->
+                                insideWidget = state.hasFocus && !state.isFocused
+                            },
+                    ) {
+                        AnimatedContent(
+                            targetState = currentId,
+                            transitionSpec = {
+                                val from = ids.indexOf(initialState)
+                                val to = ids.indexOf(targetState)
+                                val forward = to >= from
+                                val spec = tween<IntOffset>(durationMillis = 420)
+                                if (forward) {
+                                    (slideInHorizontally(spec) { it / 4 } + fadeIn(tween(400))) togetherWith
+                                        (slideOutHorizontally(spec) { -it / 4 } + fadeOut(tween(280)))
+                                } else {
+                                    (slideInHorizontally(spec) { -it / 4 } + fadeIn(tween(400))) togetherWith
+                                        (slideOutHorizontally(spec) { it / 4 } + fadeOut(tween(280)))
+                                }
+                            },
+                            label = "widgetCarousel",
+                        ) { id ->
+                            Box(Modifier.fillMaxSize()) {
                             when (id) {
                                 "news" -> NewsWidget(
                                     entries = news,
@@ -751,6 +888,7 @@ private fun HomeContent(
                                     channels = ChannelsProvider.tiles,
                                     modifier = Modifier.fillMaxSize(),
                                 ) { channel -> ChannelsProvider.openChannel(context, channel) }
+                            }
                             }
                         }
                     }
@@ -1135,8 +1273,12 @@ private fun openNewsArticle(context: android.content.Context, item: NewsItem) {
     val resolved = runCatching {
         context.packageManager.resolveActivity(viewIntent, 0)
     }.getOrNull()
-    val hasBrowser = resolved != null &&
-        resolved.activityInfo.packageName != "com.android.tv.frameworkpackagestubs"
+    // Только настоящий браузер. OttPlay и прочие плееры тоже перехватывают http,
+    // поэтому проверяем имя пакета, а не просто "нашёлся резолвер".
+    val pkg = resolved?.activityInfo?.packageName.orEmpty()
+    val hasBrowser = listOf(
+        "chrome", "browser", "firefox", "opera", "edge", "duckduckgo", "brave", "yandex",
+    ).any { pkg.contains(it, ignoreCase = true) }
     val intent = if (hasBrowser) {
         viewIntent
     } else {
@@ -1185,6 +1327,8 @@ private fun readPrefs(context: android.content.Context): LauncherPrefs {
             ?.split('|')?.filter { it.isNotBlank() }
             ?.ifEmpty { null }
             ?: NewsProvider.DEFAULT_SOURCES,
+        carouselSeconds = prefs.getInt("carousel_seconds", 10).coerceIn(0, 120),
+        aggressiveHome = prefs.getBoolean("aggressive_home", true),
     )
 }
 
@@ -1198,6 +1342,8 @@ private fun savePrefs(context: android.content.Context, value: LauncherPrefs) {
         .putString("yt_channel", value.ytChannel)
         .putString("tmdb_token", value.tmdbToken)
         .putString("news_sources", value.newsSources.joinToString("|"))
+        .putInt("carousel_seconds", value.carouselSeconds)
+        .putBoolean("aggressive_home", value.aggressiveHome)
         .putBoolean("widgets_news_migrated", true)
         .apply()
 }

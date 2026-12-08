@@ -345,8 +345,9 @@ class RemoteInputService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val packageName = event?.packageName?.toString() ?: return
         // Стоковый лаунчер вылез на передний план (нажат Home/перезагрузка) — сразу возвращаем наш.
+        // На китайских приставках перехват можно отключить тумблером в настройках.
         if (packageName in STEAL_PACKAGES && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            bringLauncherToFront()
+            if (aggressiveHomeEnabled()) bringLauncherToFront()
             return
         }
         if (packageName != YouTubeFeedScanner.PACKAGE) return
@@ -387,10 +388,16 @@ class RemoteInputService : AccessibilityService() {
             )
             true
         }.getOrElse {
-            Log.w(TAG_KEY, "start launcher failed: ${it.message}")
-            false
+            Log.w(TAG_KEY, "start launcher failed: ${it.message} — пробую GLOBAL_ACTION_HOME")
+            performGlobalAction(GLOBAL_ACTION_HOME)
         }
     }
+
+    /** Тумблер «Агрессивный перехват Home» в настройках лаунчера (launcher_ui/aggressive_home). */
+    private fun aggressiveHomeEnabled(): Boolean = runCatching {
+        getSharedPreferences("launcher_ui", Context.MODE_PRIVATE)
+            .getBoolean("aggressive_home", true)
+    }.getOrDefault(true)
 
     override fun onInterrupt() = Unit
 
