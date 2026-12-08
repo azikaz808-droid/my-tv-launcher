@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
             voiceTrigger = 1
         }
         ensureAccessibilityService()
+        ru.azik.mytvlauncher.keepalive.KeepAliveService.start(this)
         android.util.Log.i(
             "HomeRole",
             "isHome=${ru.azik.mytvlauncher.data.HomeRole.isHome(this)} a11y=${RemoteInputService.instance != null}",

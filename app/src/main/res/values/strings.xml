@@ -3,4 +3,8 @@
     <string name="app_name">MyTV Launcher</string>
     <string name="remote_input_label">Мой ТВ пульт</string>
     <string name="remote_input_description">Курсор и тапы для Web Remote: позволяет нажимать кнопки в приложениях прямо с телефона.</string>
+    <string name="keep_alive_channel">Мой ТВ</string>
+    <string name="keep_alive_channel_desc">Фоновая работа лаунчера и пульта</string>
+    <string name="keep_alive_title">Мой ТВ работает</string>
+    <string name="keep_alive_text">Домашний экран и пульт активны</string>
 </resources>

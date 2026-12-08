@@ -77,6 +77,7 @@ class RemoteInputService : AccessibilityService() {
                 eventTypes = eventTypes or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
             }
             attachPointer()
+            runCatching { ru.azik.mytvlauncher.keepalive.KeepAliveService.start(this) }
             Log.i(TAG, "connected ${screenW.toInt()}x${screenH.toInt()}")
         } catch (t: Throwable) {
             lastError = "connect: ${t.javaClass.simpleName}: ${t.message}"
