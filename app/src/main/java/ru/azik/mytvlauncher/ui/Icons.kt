@@ -260,6 +260,46 @@ object LauncherIcons {
         }
     }
 
+    val Newspaper: ImageVector by lazy {
+        vector("newspaper") {
+            // Страница газеты с «вырезанными» строками (EvenOdd) и загнутым краем.
+            path(
+                fill = SolidColor(Color.White),
+                pathFillType = androidx.compose.ui.graphics.PathFillType.EvenOdd,
+            ) {
+                moveTo(4f, 4f)
+                horizontalLineTo(17f)
+                verticalLineTo(20f)
+                horizontalLineTo(4f)
+                close()
+                moveTo(6.5f, 7.5f)
+                horizontalLineTo(14.5f)
+                verticalLineTo(9f)
+                horizontalLineTo(6.5f)
+                close()
+                moveTo(6.5f, 10.8f)
+                horizontalLineTo(14.5f)
+                verticalLineTo(12.3f)
+                horizontalLineTo(6.5f)
+                close()
+                moveTo(6.5f, 14.1f)
+                horizontalLineTo(11.5f)
+                verticalLineTo(15.6f)
+                horizontalLineTo(6.5f)
+                close()
+            }
+            path(fill = SolidColor(Color.White)) {
+                moveTo(17.5f, 6.5f)
+                horizontalLineTo(20f)
+                verticalLineTo(17.5f)
+                curveTo(20f, 18.88f, 18.88f, 20f, 17.5f, 20f)
+                horizontalLineTo(16f)
+                verticalLineTo(6.5f)
+                close()
+            }
+        }
+    }
+
     private fun vector(name: String, block: ImageVector.Builder.() -> Unit): ImageVector =
         ImageVector.Builder(
             name = name,

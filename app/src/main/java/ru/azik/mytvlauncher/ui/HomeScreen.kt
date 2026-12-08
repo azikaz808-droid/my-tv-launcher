@@ -2,6 +2,7 @@ package ru.azik.mytvlauncher.ui
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -76,6 +77,8 @@ import ru.azik.mytvlauncher.data.CryptoSnapshot
 import ru.azik.mytvlauncher.data.HomeRole
 import ru.azik.mytvlauncher.data.NetworkKind
 import ru.azik.mytvlauncher.data.MoviesProvider
+import ru.azik.mytvlauncher.data.NewsItem
+import ru.azik.mytvlauncher.data.NewsProvider
 import ru.azik.mytvlauncher.data.NetworkStatus
 import ru.azik.mytvlauncher.data.ShellActions
 import ru.azik.mytvlauncher.data.SmartTubeFeedProvider
@@ -103,19 +106,22 @@ import java.util.Locale
 data class LauncherPrefs(
     val showClock: Boolean = true,
     /** Какие виджеты показывать (максимум 3), в порядке отображения. */
-    val widgets: List<String> = listOf("weather", "crypto", "sport"),
+    val widgets: List<String> = listOf("news", "weather", "sport"),
     val widgetOpacity: Float = 1f,
     /** Прозрачность подложек плиток приложений (иконки и текст остаются чёткими). */
     val iconOpacity: Float = 1f,
     val theme: String = "dark-blue",
     val ytChannel: String = "UC_x5XG1OV2P6uZZ5FSM9Ttw",
     val tmdbToken: String = "",
+    /** Включённые RSS-источники новостей (NewsProvider.SOURCES). */
+    val newsSources: List<String> = NewsProvider.DEFAULT_SOURCES,
 ) {
     fun has(id: String) = id in widgets
 }
 
 /** Пул виджетов: id → подпись в настройках. */
 val WidgetCatalog: List<Pair<String, String>> = listOf(
+    "news" to "Новости (Meduza, Novaya, BBC, Guardian)",
     "weather" to "Погода (Смоленск, 7 дней)",
     "crypto" to "Крипта (CoinGecko)",
     "sport" to "Спорт (футбол, лыжи, биатлон)",
@@ -255,6 +261,10 @@ private fun HomeContent(
     // Нативные подборки Android TV (Watch Next): Seena и Alpac сами публикуют
     // постеры и готовые intent-ссылки в TvProvider.
     var seenaTv by remember { mutableStateOf(TvListingsProvider.cached(context, "com.seena.app") ?: emptyList()) }
+    // Новости: кэш показываем сразу, сеть — в фоне (RSS, обновление раз в 30 минут).
+    val newsCache = remember { NewsProvider.cached(context) }
+    var news by remember { mutableStateOf(newsCache.items) }
+    var newsAt by remember { mutableStateOf(newsCache.fetchedAt) }
     var alpacTv by remember { mutableStateOf(TvListingsProvider.cached(context, "cc.alcopa.tv") ?: emptyList()) }
     var now by remember { mutableStateOf(Date()) }
     var showAllApps by remember { mutableStateOf(false) }
@@ -479,6 +489,24 @@ private fun HomeContent(
         }
     }
 
+    // Новости: мгновенно кэш, затем свежие RSS раз в 30 минут (и при смене источников).
+    LaunchedEffect(prefs.widgets, prefs.newsSources) {
+        if (!prefs.has("news")) return@LaunchedEffect
+        NewsProvider.cached(context).let {
+            news = it.items
+            newsAt = it.fetchedAt
+        }
+        while (true) {
+            withContext(Dispatchers.IO) { NewsProvider.load(context, prefs.newsSources) }.let { snap ->
+                if (snap.items.isNotEmpty()) {
+                    news = snap.items
+                    newsAt = snap.fetchedAt
+                }
+            }
+            delay(30 * 60_000L)
+        }
+    }
+
     // Обновляем приложения, порядок и обои при каждом возврате на рабочий стол
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -631,6 +659,12 @@ private fun HomeContent(
                         val cell = Modifier.weight(1f).height(WidgetHeight)
                         Box(cell.alpha(alpha)) {
                             when (id) {
+                                "news" -> NewsWidget(
+                                    entries = news,
+                                    updatedAt = newsAt,
+                                    modifier = Modifier.fillMaxSize(),
+                                    onOpen = { item -> openNewsArticle(context, item) },
+                                )
                                 "weather" -> WeatherWidget(weather, Modifier.fillMaxSize())
                                 "crypto" -> CryptoWidget(crypto, Modifier.fillMaxSize())
                                 "sport" -> SportsWidget(sports, Modifier.fillMaxSize())
@@ -1090,10 +1124,37 @@ private fun safeFloat(prefs: android.content.SharedPreferences, key: String, fal
     runCatching { prefs.getFloat(key, fallback) }
         .getOrElse { prefs.getString(key, null)?.toFloatOrNull() ?: fallback }
 
+/**
+ * Открывает новость. На Google Streamer нет браузера — ACTION_VIEW резолвится
+ * в системную заглушку com.android.tv.frameworkpackagestubs, поэтому там статью
+ * показываем во встроенной читалке ArticleActivity.
+ */
+private fun openNewsArticle(context: android.content.Context, item: NewsItem) {
+    val uri = Uri.parse(item.url)
+    val viewIntent = Intent(Intent.ACTION_VIEW, uri)
+    val resolved = runCatching {
+        context.packageManager.resolveActivity(viewIntent, 0)
+    }.getOrNull()
+    val hasBrowser = resolved != null &&
+        resolved.activityInfo.packageName != "com.android.tv.frameworkpackagestubs"
+    val intent = if (hasBrowser) {
+        viewIntent
+    } else {
+        Intent(context, ru.azik.mytvlauncher.ArticleActivity::class.java)
+            .putExtra(ru.azik.mytvlauncher.ArticleActivity.EXTRA_URL, item.url)
+            .putExtra(ru.azik.mytvlauncher.ArticleActivity.EXTRA_TITLE, item.title)
+            .putExtra(ru.azik.mytvlauncher.ArticleActivity.EXTRA_SOURCE, item.source)
+    }
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }
+        .onFailure { android.util.Log.w("NewsWidget", "open failed: ${it.message}") }
+    android.util.Log.i("NewsWidget", "open ${item.source}: browser=$hasBrowser")
+}
+
 private fun readPrefs(context: android.content.Context): LauncherPrefs {
     val prefs = context.getSharedPreferences("launcher_ui", android.content.Context.MODE_PRIVATE)
     val widgetsRaw = prefs.getString("widgets", null)
-    val widgets = when {
+    var widgets = when {
         widgetsRaw != null -> widgetsRaw.split('|').filter { it.isNotBlank() }.take(MAX_WIDGETS)
         // обратная совместимость с 2.6.4 и раньше
         else -> buildList {
@@ -1101,6 +1162,15 @@ private fun readPrefs(context: android.content.Context): LauncherPrefs {
             if (prefs.getBoolean("show_crypto", true)) add("crypto")
             if (prefs.getBoolean("show_sport", true)) add("sport")
         }
+    }
+    // Один раз мигрируем существующий список: виджет «Новости» включён по умолчанию.
+    if (widgetsRaw != null && widgets.none { it == "news" } && !prefs.getBoolean("widgets_news_migrated", false)) {
+        val migrated = (listOf("news") + widgets).take(MAX_WIDGETS)
+        prefs.edit()
+            .putString("widgets", migrated.joinToString("|"))
+            .putBoolean("widgets_news_migrated", true)
+            .apply()
+        widgets = migrated
     }
     return LauncherPrefs(
         showClock = prefs.getBoolean("show_clock", true),
@@ -1111,6 +1181,10 @@ private fun readPrefs(context: android.content.Context): LauncherPrefs {
         ytChannel = prefs.getString("yt_channel", "UC_x5XG1OV2P6uZZ5FSM9Ttw")
             ?: "UC_x5XG1OV2P6uZZ5FSM9Ttw",
         tmdbToken = prefs.getString("tmdb_token", "") ?: "",
+        newsSources = prefs.getString("news_sources", null)
+            ?.split('|')?.filter { it.isNotBlank() }
+            ?.ifEmpty { null }
+            ?: NewsProvider.DEFAULT_SOURCES,
     )
 }
 
@@ -1123,5 +1197,7 @@ private fun savePrefs(context: android.content.Context, value: LauncherPrefs) {
         .putString("theme", value.theme)
         .putString("yt_channel", value.ytChannel)
         .putString("tmdb_token", value.tmdbToken)
+        .putString("news_sources", value.newsSources.joinToString("|"))
+        .putBoolean("widgets_news_migrated", true)
         .apply()
 }

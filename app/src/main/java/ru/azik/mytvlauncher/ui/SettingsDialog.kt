@@ -45,6 +45,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import ru.azik.mytvlauncher.data.AppEntry
 import ru.azik.mytvlauncher.data.HomeRole
+import ru.azik.mytvlauncher.data.NewsProvider
 import ru.azik.mytvlauncher.ui.theme.LocalTvPalette
 import ru.azik.mytvlauncher.ui.theme.TvThemes
 
@@ -136,6 +137,20 @@ fun SettingsDialog(
                             if (checked && prefs.widgets.size >= MAX_WIDGETS) return@ToggleRow
                             val next = if (checked) prefs.widgets + id else prefs.widgets - id
                             onPrefsChange(prefs.copy(widgets = next.take(MAX_WIDGETS)))
+                        },
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+                SectionTitle("Новости — RSS-источники")
+                NewsProvider.SOURCES.forEach { source ->
+                    ToggleRow(
+                        title = source.title,
+                        checked = source.id in prefs.newsSources,
+                        onChange = { checked ->
+                            val next = if (checked) prefs.newsSources + source.id
+                            else prefs.newsSources - source.id
+                            if (next.isNotEmpty()) onPrefsChange(prefs.copy(newsSources = next))
                         },
                     )
                 }

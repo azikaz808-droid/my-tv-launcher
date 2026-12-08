@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,6 +54,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.azik.mytvlauncher.data.ChannelTile
+import ru.azik.mytvlauncher.data.NewsItem
+import ru.azik.mytvlauncher.data.NewsProvider
 import ru.azik.mytvlauncher.data.YtVideo
 import ru.azik.mytvlauncher.data.YouTubeProvider
 import ru.azik.mytvlauncher.ui.theme.LocalTvPalette
@@ -631,6 +634,137 @@ fun ChannelsWidget(
                 }
                 Spacer(Modifier.height(8.dp))
             }
+        }
+    }
+}
+
+
+// ------------------------------------------------------------------ Новости
+
+/**
+ * Виджет «Новости»: горизонтальная карусель RSS-карточек в стиле Liquid Glass.
+ * Картинка — фон под затемняющим градиентом; без картинки — градиент темы и иконка газеты.
+ */
+@Composable
+fun NewsWidget(
+    entries: List<NewsItem>,
+    updatedAt: Long,
+    modifier: Modifier = Modifier,
+    onOpen: (NewsItem) -> Unit,
+) {
+    MediaCard(modifier) {
+        Column(Modifier.fillMaxSize()) {
+            CardHeader(
+                "Новости",
+                if (entries.isEmpty()) "RSS" else "RSS · ${NewsProvider.relativeTime(updatedAt)}",
+                dotColor = Color(0xFF4D9EFF),
+            )
+            Spacer(Modifier.height(10.dp))
+            if (entries.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("Нет новостей — проверьте сеть", style = mediaSubtitle)
+                }
+            } else {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(end = 6.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(entries.take(7), key = { it.url }) { item ->
+                        NewsCard(item, onOpen)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NewsCard(item: NewsItem, onOpen: (NewsItem) -> Unit) {
+    val context = LocalContext.current
+    val palette = LocalTvPalette.current
+    val image = rememberThumb(context, "news-${item.url.hashCode()}", item.imageUrl)
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+
+    Box(
+        modifier = Modifier
+            .width(190.dp)
+            .fillMaxHeight()
+            .padding(2.dp)
+            .graphicsLayer {
+                scaleX = if (focused) 1.05f else 1f
+                scaleY = if (focused) 1.05f else 1f
+            }
+            .shadow(
+                elevation = if (focused) 20.dp else 0.dp,
+                shape = RoundedCornerShape(18.dp),
+                ambientColor = palette.accent,
+                spotColor = palette.accent,
+            )
+            .clip(RoundedCornerShape(18.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(palette.accent.copy(alpha = 0.55f), palette.cardBottom),
+                ),
+            )
+            .border(
+                width = if (focused) 3.dp else 1.dp,
+                color = if (focused) palette.accent else palette.cardBorder,
+                shape = RoundedCornerShape(18.dp),
+            )
+            .clickable(interactionSource = interaction, indication = null) { onOpen(item) }
+            .focusable(interactionSource = interaction),
+    ) {
+        if (image != null) {
+            Image(
+                bitmap = image,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        // Затемнение снизу: заголовок читается на любой фотографии.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.35f to Color.Transparent,
+                        0.62f to Color(0x66000000),
+                        1f to Color(0xF2000000),
+                    ),
+                ),
+        )
+        if (image == null) {
+            Icon(
+                imageVector = LauncherIcons.Newspaper,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.85f),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(12.dp)
+                    .size(26.dp),
+            )
+        }
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(horizontal = 11.dp, vertical = 10.dp),
+        ) {
+            Text(
+                text = item.title,
+                style = mediaTitle.copy(fontSize = 14.sp, lineHeight = 17.sp),
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(5.dp))
+            Text(
+                text = "${item.source} · ${NewsProvider.relativeTime(item.publishedAt)}",
+                style = mediaSubtitle.copy(fontSize = 10.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

@@ -104,6 +104,12 @@
         <!-- Прозрачный ассистент: физическая кнопка Google/поиска на пульте
              открывает наш голосовой оверлей, когда лаунчер назначен ASSISTANT. -->
         <activity
+            android:name=".ArticleActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:theme="@android:style/Theme.NoTitleBar" />
+
+        <activity
             android:name=".AssistantActivity"
             android:excludeFromRecents="true"
             android:exported="true"
