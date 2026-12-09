@@ -3,6 +3,7 @@ package ru.azik.mytvlauncher.ui
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -56,6 +57,7 @@ fun SportsWidget(
     val palette = LocalTvPalette.current
     val events = remember(snapshot) { snapshot?.events.orEmpty() }
 
+    // Стеклянная карточка: крупный заголовок, под ним аккуратный список матчей.
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(26.dp))
@@ -67,74 +69,131 @@ fun SportsWidget(
                     style = Stroke(width = 1.dp.toPx()),
                 )
             }
+            .padding(horizontal = 22.dp, vertical = 16.dp)
     ) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp)) {
+        Column(Modifier.fillMaxSize()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier
-                        .size(9.dp)
-                        .clip(CircleShape)
-                        .background(palette.accentAlt)
-                )
-                Spacer(Modifier.width(9.dp))
-                Text(
-                    text = "Спорт",
-                    color = palette.textPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    Modifier.size(10.dp).clip(CircleShape).background(palette.accentAlt)
                 )
                 Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "Спорт сегодня",
+                    color = palette.textPrimary,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.width(12.dp))
                 Text(
                     text = "МСК",
                     color = palette.textSecondary,
                     fontSize = 11.sp,
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = "Футбол · лыжи · биатлон",
-                    color = palette.textSecondary,
-                    fontSize = 10.sp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
                         .background(palette.glassTop.copy(alpha = 0.14f))
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
-            }
-            Spacer(Modifier.height(14.dp))
-
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .clipToBounds()
-            ) {
-                if (events.isEmpty()) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = if (snapshot == null) "Нет данных — проверьте сеть" else "Событий нет",
-                            color = palette.textSecondary,
-                            fontSize = 14.sp,
-                        )
-                    }
-                } else {
-                    Ticker(events, Modifier.fillMaxSize())
+                Spacer(Modifier.weight(1f))
+                if (events.isNotEmpty()) {
+                    Text(
+                        text = "${events.size} событий",
+                        color = palette.textSecondary,
+                        fontSize = 11.sp,
+                    )
                 }
-                // Мягкие шторки сверху/снизу: строки тают у краёв, а не обрезаются жёстко.
-                Box(
-                    Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(12.dp)
-                        .background(Brush.verticalGradient(listOf(palette.cardTop, Color.Transparent)))
-                )
-                Box(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(16.dp)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, palette.cardBottom)))
-                )
             }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "футбол · лыжи · биатлон",
+                color = palette.textSecondary.copy(alpha = 0.8f),
+                fontSize = 11.sp,
+            )
+            Spacer(Modifier.height(10.dp))
+            if (events.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = if (snapshot == null) "Нет данных — проверьте сеть" else "Событий нет",
+                        color = palette.textSecondary,
+                        fontSize = 14.sp,
+                    )
+                }
+            } else {
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    events.take(6).forEach { event -> SportsMatchRow(event) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SportsMatchRow(event: SportEvent) {
+    val palette = LocalTvPalette.current
+    val accent = when (event.kind) {
+        SportKind.FOOTBALL -> palette.accent
+        SportKind.SKI -> palette.accentAlt
+        SportKind.BIATHLON -> palette.up
+    }
+    val icon = when (event.kind) {
+        SportKind.FOOTBALL -> "⚽"
+        SportKind.SKI -> "🎿"
+        SportKind.BIATHLON -> "🎯"
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.glassTop.copy(alpha = 0.10f))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = if (event.timeKnown) SportsProvider.timeText(event.startAt)
+            else SportsProvider.dateText(event.startAt),
+            color = accent,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.width(64.dp),
+        )
+        Box(
+            Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(palette.glassTop.copy(alpha = 0.18f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(text = icon, fontSize = 14.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = event.title,
+                color = palette.textPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+            )
+            Text(
+                text = listOf(event.league, event.venue)
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .joinToString(" · "),
+                color = palette.textSecondary,
+                fontSize = 11.sp,
+                maxLines = 1,
+            )
+        }
+        if (event.live) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(palette.down))
+            Spacer(Modifier.width(8.dp))
+        }
+        if (event.score != null) {
+            Text(
+                text = event.score,
+                color = accent,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+            )
         }
     }
 }

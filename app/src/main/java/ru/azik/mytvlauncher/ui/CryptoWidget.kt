@@ -3,10 +3,12 @@ package ru.azik.mytvlauncher.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,6 +47,7 @@ import ru.azik.mytvlauncher.data.CoinQuote
 import ru.azik.mytvlauncher.data.CryptoProvider
 import ru.azik.mytvlauncher.data.CryptoSnapshot
 import ru.azik.mytvlauncher.ui.theme.LocalTvPalette
+import ru.azik.mytvlauncher.ui.theme.TvPalette
 import kotlin.math.abs
 
 private val CardTop = Color(0xF2131821)
@@ -64,16 +67,16 @@ fun CryptoWidget(
     val palette = LocalTvPalette.current
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(26.dp))
+            .clip(RoundedCornerShape(22.dp))
             .background(Brush.verticalGradient(listOf(palette.cardTop, palette.cardBottom)))
             .drawBehind {
                 drawRoundRect(
                     color = palette.cardBorder,
-                    cornerRadius = CornerRadius(26.dp.toPx()),
+                    cornerRadius = CornerRadius(22.dp.toPx()),
                     style = Stroke(width = 1.dp.toPx()),
                 )
             }
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Column(Modifier.fillMaxSize()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -98,10 +101,10 @@ fun CryptoWidget(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
                         .background(palette.glassTop.copy(alpha = 0.14f))
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
 
             if (snapshot == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -109,22 +112,22 @@ fun CryptoWidget(
                 }
             } else {
                 val bySymbol = snapshot.quotes.associateBy { it.symbol }
-                COLUMN.forEachIndexed { index, key ->
-                    if (key == "VTHO/VET") {
-                        RatioRow(snapshot)
-                    } else {
-                        val quote: CoinQuote? = bySymbol[key]
-                        if (quote != null) {
-                            CoinRow(quote)
+                // 9 инструментов в сетке 3×3 — на экран влезают все, ничего не обрезается.
+                val keys = COLUMN
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    keys.chunked(3).forEach { row ->
+                        Row(
+                            Modifier.weight(1f).fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            row.forEach { key ->
+                                if (key == "VTHO/VET") {
+                                    RatioTile(snapshot, Modifier.weight(1f).fillMaxHeight())
+                                } else {
+                                    CoinTile(bySymbol[key], Modifier.weight(1f).fillMaxHeight())
+                                }
+                            }
                         }
-                    }
-                    if (index != COLUMN.lastIndex) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(1.dp)
-                                .background(palette.cardBorder.copy(alpha = 0.4f))
-                        )
                     }
                 }
             }
@@ -132,93 +135,93 @@ fun CryptoWidget(
     }
 }
 
+private fun tileBg(palette: TvPalette) = Brush.verticalGradient(
+    listOf(palette.glassTop.copy(alpha = 0.16f), palette.cardBottom.copy(alpha = 0.35f)),
+)
+
 @Composable
-private fun RatioRow(snapshot: CryptoSnapshot) {
+private fun CoinTile(quote: CoinQuote?, modifier: Modifier = Modifier) {
     val palette = LocalTvPalette.current
-    val spark = snapshot.vthoPerVetSpark
-    val change = changeOf(spark)
-    Row(
-        modifier = Modifier.fillMaxWidth().height(29.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(tileBg(palette))
+            .padding(horizontal = 8.dp, vertical = 5.dp),
     ) {
-        CoinAvatar(symbol = "VET", iconUrl = null, badge = null, size = 22.dp)
-        Spacer(Modifier.width(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (quote != null) CoinAvatar(quote.symbol, quote.iconUrl, quote.badge, 14.dp)
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = quote?.symbol ?: "—",
+                color = palette.textPrimary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+        }
+        Spacer(Modifier.height(1.dp))
         Text(
-            text = "VTHO/VET",
-            color = palette.textPrimary,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.width(84.dp),
-            maxLines = 1,
-        )
-        Spacer(Modifier.weight(1f))
-        Sparkline(spark, Modifier.width(64.dp).height(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = CryptoProvider.formatRatio(snapshot.vthoPerVet),
+            text = quote?.let { CryptoProvider.formatPrice(it.usd) } ?: "—",
             color = palette.textPrimary,
             fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.width(84.dp),
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             softWrap = false,
-            textAlign = TextAlign.End,
         )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = signed(change),
-            color = if (change >= 0) palette.up else palette.down,
-            fontSize = 11.sp,
-            modifier = Modifier.width(46.dp),
-            maxLines = 1,
-            softWrap = false,
-            textAlign = TextAlign.End,
-        )
+        if (quote != null) {
+            Text(
+                text = signed(quote.change24),
+                color = if (quote.change24 >= 0) palette.up else palette.down,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+            )
+        }
     }
 }
 
 @Composable
-private fun CoinRow(quote: CoinQuote) {
+private fun RatioTile(snapshot: CryptoSnapshot, modifier: Modifier = Modifier) {
     val palette = LocalTvPalette.current
-    Row(
-        modifier = Modifier.fillMaxWidth().height(29.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val spark = snapshot.vthoPerVetSpark
+    val change = changeOf(spark)
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(tileBg(palette))
+            .padding(horizontal = 8.dp, vertical = 5.dp),
     ) {
-        CoinAvatar(symbol = quote.symbol, iconUrl = quote.iconUrl, badge = quote.badge, size = 22.dp)
-        Spacer(Modifier.width(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "VTHO/VET",
+                color = palette.textPrimary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
+            Sparkline(spark, Modifier.width(34.dp).height(10.dp))
+        }
+        Spacer(Modifier.height(1.dp))
         Text(
-            text = CryptoProvider.displayName(quote.symbol),
-            color = palette.textPrimary,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.width(84.dp),
-            maxLines = 1,
-        )
-        Spacer(Modifier.weight(1f))
-        Sparkline(quote.spark, Modifier.width(64.dp).height(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = CryptoProvider.formatPrice(quote.usd),
+            text = CryptoProvider.formatRatio(snapshot.vthoPerVet),
             color = palette.textPrimary,
             fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.width(84.dp),
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             softWrap = false,
-            textAlign = TextAlign.End,
         )
-        Spacer(Modifier.width(6.dp))
         Text(
-            text = signed(quote.change24),
-            color = if (quote.change24 >= 0) palette.up else palette.down,
-            fontSize = 11.sp,
-            modifier = Modifier.width(46.dp),
+            text = signed(change),
+            color = if (change >= 0) palette.up else palette.down,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
-            softWrap = false,
-            textAlign = TextAlign.End,
         )
     }
 }
+
+
 
 private fun signed(change: Double): String =
     (if (change >= 0) "+" else "−") + CryptoProvider.formatChange(change)

@@ -147,7 +147,7 @@ val WidgetCatalog: List<Pair<String, String>> = listOf(
     "channels" to "Витрина ТВ — мои каналы",
 )
 
-const val MAX_WIDGETS = 3
+const val MAX_WIDGETS = 12
 
 /** Высота виджетного ряда: три симметричных виджета. */
 private val WidgetHeight = 336.dp
@@ -669,7 +669,9 @@ private fun HomeContent(
                 var manual by remember { mutableStateOf(false) }
                 var insideWidget by remember { mutableStateOf(false) }
                 var boxFocused by remember { mutableStateOf(false) }
+                val lastSwitchMs = remember { longArrayOf(0L) }
                 val carouselFocus = remember { FocusRequester() }
+                val contentFocus = remember { FocusRequester() }
                 val focusManager = LocalFocusManager.current
                 val currentId = ids[widgetIndex.coerceIn(0, ids.lastIndex)]
 
@@ -732,6 +734,16 @@ private fun HomeContent(
                             .focusRequester(carouselFocus)
                             .onFocusChanged { boxFocused = it.isFocused }
                             .onPreviewKeyEvent { event ->
+                                // Автоповтор пульта игнорируем: одно нажатие — один виджет.
+                                if (event.nativeKeyEvent.repeatCount > 0) return@onPreviewKeyEvent true
+                                // KeyUp стрелок тоже съедаем, иначе система доскроллит второй раз.
+                                if (event.type == KeyEventType.KeyUp) {
+                                    return@onPreviewKeyEvent when (event.key) {
+                                        Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp,
+                                        Key.DirectionDown, Key.Back -> true
+                                        else -> false
+                                    }
+                                }
                                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                 android.util.Log.d(
                                     "Carousel",
@@ -740,6 +752,7 @@ private fun HomeContent(
                                 when (event.key) {
                                     Key.DirectionLeft -> {
                                         if (ids.size < 2) return@onPreviewKeyEvent false
+                                        if (!debounce(lastSwitchMs)) return@onPreviewKeyEvent true
                                         manual = true
                                         widgetIndex = (widgetIndex - 1 + ids.size) % ids.size
                                         true
@@ -747,6 +760,7 @@ private fun HomeContent(
 
                                     Key.DirectionRight -> {
                                         if (ids.size < 2) return@onPreviewKeyEvent false
+                                        if (!debounce(lastSwitchMs)) return@onPreviewKeyEvent true
                                         manual = true
                                         widgetIndex = (widgetIndex + 1) % ids.size
                                         true
@@ -758,7 +772,17 @@ private fun HomeContent(
                                     }
 
                                     Key.DirectionDown -> {
-                                        focusManager.moveFocus(FocusDirection.Down)
+                                        // Если обычный поиск фокуса вниз не сработал (например,
+                                        // соседние карточки лежат внутри AnimatedContent), отдаём
+                                        // фокус содержимому виджета, а оно уже подхватит карточку.
+                                        val moved = focusManager.moveFocus(FocusDirection.Down)
+                                        android.util.Log.d("Carousel", "down moved=$moved")
+                                        if (!moved) {
+                                            // Второй шаг: отдаём фокус площадке виджета и сразу
+                                            // пробуем уйти на первую карточку.
+                                            runCatching { contentFocus.requestFocus() }
+                                            focusManager.moveFocus(FocusDirection.Down)
+                                        }
                                         true
                                     }
 
@@ -773,8 +797,10 @@ private fun HomeContent(
                             .padding(horizontal = 28.dp)
                             .height(WidgetHeight)
                             .alpha(alpha)
+                            .focusRequester(contentFocus)
+                            .focusable()
                             .onFocusChanged { state ->
-                                insideWidget = state.hasFocus && !state.isFocused
+                                insideWidget = state.hasFocus
                             },
                     ) {
                         AnimatedContent(
@@ -803,8 +829,20 @@ private fun HomeContent(
                                     onOpen = { item -> openNewsArticle(context, item) },
                                 )
                                 "weather" -> WeatherWidget(weather, Modifier.fillMaxSize())
-                                "crypto" -> CryptoWidget(crypto, Modifier.fillMaxSize())
-                                "sport" -> SportsWidget(sports, Modifier.fillMaxSize())
+                                // Крипта и Спорт — компактные карточки по центру, а не
+                                // на весь экран: так они не выглядят пустыми.
+                                "crypto" -> Box(
+                                    Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CryptoWidget(crypto, Modifier.fillMaxWidth().height(218.dp))
+                                }
+                                "sport" -> Box(
+                                    Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    SportsWidget(sports, Modifier.fillMaxWidth().height(218.dp))
+                                }
                                 "youtube" -> YouTubeWidget(
                                     videos = videos,
                                     updatedAt = ytUpdated,
@@ -1314,6 +1352,16 @@ private fun readPrefs(context: android.content.Context): LauncherPrefs {
             .apply()
         widgets = migrated
     }
+    // 3.6: карусель раньше хранила максимум три виджета. Один раз включаем весь
+    // каталог, чтобы пользователь увидел все восемь и мог отключить лишние сам.
+    if (widgetsRaw != null && !prefs.getBoolean("widgets_v36_migrated", false)) {
+        val all = WidgetCatalog.map { it.first }
+        prefs.edit()
+            .putString("widgets", all.joinToString("|"))
+            .putBoolean("widgets_v36_migrated", true)
+            .apply()
+        widgets = all
+    }
     return LauncherPrefs(
         showClock = prefs.getBoolean("show_clock", true),
         widgets = widgets,
@@ -1344,6 +1392,14 @@ private fun savePrefs(context: android.content.Context, value: LauncherPrefs) {
         .putString("news_sources", value.newsSources.joinToString("|"))
         .putInt("carousel_seconds", value.carouselSeconds)
         .putBoolean("aggressive_home", value.aggressiveHome)
-        .putBoolean("widgets_news_migrated", true)
+        .putBoolean("widgets_v36_migrated", true)
         .apply()
+}
+
+/** Не чаще одного переключения за 300 мс: защита от двойных событий и дребезга пульта. */
+private fun debounce(last: LongArray): Boolean {
+    val now = android.os.SystemClock.uptimeMillis()
+    if (now - last[0] < 300L) return false
+    last[0] = now
+    return true
 }

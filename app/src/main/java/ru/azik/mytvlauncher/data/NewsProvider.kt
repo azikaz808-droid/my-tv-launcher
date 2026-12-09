@@ -256,8 +256,8 @@ object NewsProvider {
                         out += NewsItem(
                             title = title,
                             source = source.title,
-                            url = link,
-                            imageUrl = best,
+                            url = absolutize(link, source.url),
+                            imageUrl = absolutize(best, source.url),
                             publishedAt = publishedAt,
                         )
                     }
@@ -269,6 +269,17 @@ object NewsProvider {
     }
 
     /** Самый крупный <img> из description: у BBC, например, thumbnail мелкий, а в HTML есть 1024px. */
+    /**
+     * RSS иногда отдаёт относительные ссылки («/world/2026/...»). Склеиваем их с
+     * доменом ленты, иначе ACTION_VIEW открывает главную страницу браузера.
+     */
+    private fun absolutize(url: String, base: String): String {
+        if (url.isBlank()) return ""
+        val u = url.trim()
+        if (u.startsWith("http://", true) || u.startsWith("https://", true)) return u
+        return runCatching { java.net.URI(base).resolve(u).toString() }.getOrDefault(u)
+    }
+
     private fun imageFromHtml(html: String): String {
         if (html.isBlank()) return ""
         val tags = Regex("""<img[^>]*>""", RegexOption.IGNORE_CASE).findAll(html)

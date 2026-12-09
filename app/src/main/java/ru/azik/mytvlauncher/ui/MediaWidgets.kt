@@ -9,6 +9,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,6 +53,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.azik.mytvlauncher.data.ChannelTile
@@ -184,9 +187,7 @@ fun YouTubeWidget(
                 if (videos.isEmpty()) "рекомендации" else "персональные",
                 dotColor = Color(0xFFFF4D4D),
             )
-            Spacer(Modifier.height(8.dp))
-            RecommendationBanner(updatedAt, videos.isNotEmpty(), onOpenHome)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             if (videos.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
@@ -195,13 +196,134 @@ fun YouTubeWidget(
                     )
                 }
             } else {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    videos.take(3).forEachIndexed { index, video ->
-                        YouTubeRow(context, video, index, onPlay, Modifier.weight(1f))
+                // Три крупные карточки в ряд, как на Apple TV: большая обложка,
+                // заголовок в две строки и канал/просмотры под ним.
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val gap = 14.dp
+                    val cardWidth = (maxWidth - gap * 2) / 3
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(gap),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(videos.take(9)) { video ->
+                            YouTubeCard(context, video, cardWidth, onPlay)
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun YouTubeCard(
+    context: android.content.Context,
+    video: YtVideo,
+    width: Dp,
+    onPlay: (YtVideo) -> Unit,
+) {
+    val palette = LocalTvPalette.current
+    val thumb = rememberThumb(
+        context,
+        "yt_" + video.id.ifBlank { Integer.toHexString(video.title.hashCode()) },
+        video.thumbnail,
+    )
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val meta = listOf(video.author, video.views)
+        .filter { it.isNotBlank() }
+        .joinToString(" · ")
+
+    Column(
+        modifier = Modifier
+            .width(width)
+            .fillMaxHeight()
+            .graphicsLayer {
+                scaleX = if (focused) 1.05f else 1f
+                scaleY = if (focused) 1.05f else 1f
+            }
+            .shadow(
+                elevation = if (focused) 22.dp else 0.dp,
+                shape = RoundedCornerShape(18.dp),
+                ambientColor = Color.White,
+                spotColor = Color.White,
+            )
+            .clip(RoundedCornerShape(18.dp))
+            .background(
+                if (focused) palette.glassTop.copy(alpha = 0.30f)
+                else Color.White.copy(alpha = 0.03f),
+            )
+            .border(
+                width = if (focused) 4.dp else 1.dp,
+                color = if (focused) Color.White else Color.White.copy(alpha = 0.10f),
+                shape = RoundedCornerShape(18.dp),
+            )
+            .clickable(interactionSource = interaction, indication = null) { onPlay(video) }
+            .focusable(interactionSource = interaction)
+            .padding(6.dp),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(13.dp))
+                .background(palette.cardTop),
+        ) {
+            if (thumb != null) {
+                Image(
+                    bitmap = thumb,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(listOf(Color(0xFF2B303A), Color(0xFF14181F))),
+                        ),
+                )
+                Text(
+                    "▶",
+                    color = Color(0xCCFF4D4D),
+                    fontSize = 34.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+            if (video.duration.isNotBlank()) {
+                Text(
+                    video.duration,
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    style = TextStyle(shadow = mediaShadow),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(Color(0xCC000000))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = video.title,
+            style = mediaTitle.copy(fontSize = 16.sp, lineHeight = 19.sp),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = meta.ifBlank { "YouTube" },
+            style = mediaSubtitle.copy(fontSize = 11.sp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
     }
 }
 
@@ -267,102 +389,6 @@ private fun RecommendationBanner(updatedAt: Long, hasVideos: Boolean, onOpenHome
     }
 }
 
-@Composable
-private fun YouTubeRow(
-    context: android.content.Context,
-    video: YtVideo,
-    index: Int,
-    onPlay: (YtVideo) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val palette = LocalTvPalette.current
-    val thumb = rememberThumb(
-        context,
-        "yt_" + video.id.ifBlank { Integer.toHexString(video.title.hashCode()) },
-        video.thumbnail,
-    )
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val meta = listOf(video.author, video.views, video.duration)
-        .filter { it.isNotBlank() }
-        .joinToString(" · ")
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (focused) palette.glassTop.copy(alpha = 0.30f) else Color.Transparent)
-            .border(
-                width = if (focused) 2.dp else 0.dp,
-                color = if (focused) palette.focus else Color.Transparent,
-                shape = RoundedCornerShape(14.dp),
-            )
-            .clickable(interactionSource = interaction, indication = null) { onPlay(video) }
-            .focusable(interactionSource = interaction)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
-    ) {
-        Box(
-            Modifier
-                .fillMaxHeight()
-                .width(104.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(palette.cardTop),
-        ) {
-            if (thumb != null) {
-                Image(thumb, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            } else {
-                // У ленты, снятой со службы доступности, нет ссылки на обложку — рисуем
-                // спокойную тёмную плитку с красным «play» и номером: это не сбой, а
-                // осознанный плейсхолдер (красные прямоугольники на Streamer выглядели как ошибка).
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.linearGradient(
-                                listOf(Color(0xFF2B303A), Color(0xFF161A22)),
-                            )
-                        ),
-                )
-                Text(
-                    "${index + 1}",
-                    color = Color(0x80FFFFFF),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Black,
-                    modifier = Modifier.align(Alignment.TopStart).padding(start = 6.dp, top = 2.dp),
-                )
-                Text(
-                    "▶",
-                    color = Color(0xCCFF4D4D),
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            }
-            if (video.duration.isNotBlank()) {
-                Text(
-                    video.duration,
-                    color = Color.White,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    style = TextStyle(shadow = mediaShadow),
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(3.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xCC000000))
-                        .padding(horizontal = 3.dp, vertical = 1.dp),
-                )
-            }
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(video.title, style = mediaTitle.copy(fontSize = 13.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (meta.isNotBlank()) {
-                Text(meta, style = mediaSubtitle.copy(fontSize = 10.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
 // ------------------------------------------------------------------- Movies
 
 /**
@@ -499,7 +525,7 @@ private fun MoviePoster(card: MovieCard, accent: Color, onClick: (MovieCard) -> 
             .background(Brush.verticalGradient(listOf(Color(0xFF1B2430), Color(0xFF0B1017))))
             .border(
                 width = if (focused) 4.dp else 1.dp,
-                color = if (focused) accent else Color(0x33FFFFFF),
+                color = if (focused) Color.White else Color(0x33FFFFFF),
                 shape = RoundedCornerShape(16.dp),
             )
             .clickable(interactionSource = interaction, indication = null) { onClick(card) }
@@ -670,7 +696,7 @@ fun NewsWidget(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(end = 6.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    items(entries.take(7), key = { it.url }) { item ->
+                    items(entries.take(7)) { item ->
                         NewsCard(item, onOpen)
                     }
                 }
@@ -684,9 +710,9 @@ private fun NewsCard(item: NewsItem, onOpen: (NewsItem) -> Unit) {
     val context = LocalContext.current
     val palette = LocalTvPalette.current
     val image = rememberThumb(context, "news-${item.url.hashCode()}", item.imageUrl)
-    // Мелкий превью (меньше 500px по ширине) на большом виджете выглядит мыльным
-    // пятном — лучше фирменная подложка с иконкой газеты.
-    val tiny = image != null && image.width in 1..499
+    // Карточка рисуется сразу: градиент-плейсхолдер с газетой, а фото подставляется
+    // асинхронно, когда RemoteCoinIcons докачает его в фоне. Мелкие превью больше не
+    // прячем — иначе полкарточки выглядели пустыми.
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
 
@@ -712,14 +738,14 @@ private fun NewsCard(item: NewsItem, onOpen: (NewsItem) -> Unit) {
                 ),
             )
             .border(
-                width = if (focused) 3.dp else 1.dp,
-                color = if (focused) palette.accent else palette.cardBorder,
+                width = if (focused) 4.dp else 1.dp,
+                color = if (focused) Color.White else palette.cardBorder,
                 shape = RoundedCornerShape(18.dp),
             )
             .clickable(interactionSource = interaction, indication = null) { onOpen(item) }
             .focusable(interactionSource = interaction),
     ) {
-        if (image != null && !tiny) {
+        if (image != null) {
             Image(
                 bitmap = image,
                 contentDescription = null,
@@ -739,15 +765,14 @@ private fun NewsCard(item: NewsItem, onOpen: (NewsItem) -> Unit) {
                     ),
                 ),
         )
-        if (image == null || tiny) {
+        if (image == null) {
             Icon(
                 imageVector = LauncherIcons.Newspaper,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = if (tiny) 0.55f else 0.85f),
+                tint = Color.White.copy(alpha = 0.50f),
                 modifier = Modifier
-                    .align(if (tiny) Alignment.Center else Alignment.TopStart)
-                    .padding(12.dp)
-                    .size(if (tiny) 64.dp else 26.dp),
+                    .align(Alignment.Center)
+                    .size(56.dp),
             )
         }
         Column(
