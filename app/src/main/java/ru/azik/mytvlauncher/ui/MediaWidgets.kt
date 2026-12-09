@@ -1,7 +1,9 @@
 package ru.azik.mytvlauncher.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -227,6 +229,7 @@ fun YouTubeWidget(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun YouTubeCard(
     context: android.content.Context,
@@ -322,13 +325,28 @@ private fun YouTubeCard(
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text(
-            text = video.title,
-            style = mediaTitle.copy(fontSize = 16.sp, lineHeight = 19.sp),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
+        // Длинный заголовок в две строки не влезает — пускаем его бегущей строкой
+        // (как в Apple TV), короткий оставляем статичным в две строки.
+        if (video.title.length > 52) {
+            Text(
+                text = video.title,
+                style = mediaTitle.copy(fontSize = 16.sp, lineHeight = 19.sp),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .basicMarquee(iterations = Int.MAX_VALUE),
+            )
+        } else {
+            Text(
+                text = video.title,
+                style = mediaTitle.copy(fontSize = 16.sp, lineHeight = 19.sp),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
         Spacer(Modifier.height(4.dp))
         Text(
             text = meta.ifBlank { "YouTube" },

@@ -30,8 +30,18 @@ object WallpaperProvider {
 
     private val EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "bmp")
 
-    fun directory(context: Context): File =
-        File(context.getExternalFilesDir(null) ?: context.filesDir, "wallpapers")
+    /**
+     * Папка обоев. Приоритет — внутренняя files/wallpapers (её можно наполнять без root
+     * через `adb shell run-as`), иначе внешняя files/wallpapers (старый способ, root/adb push).
+     */
+    fun directory(context: Context): File {
+        val internal = File(context.filesDir, "wallpapers")
+        if (hasImages(internal)) return internal
+        return File(context.getExternalFilesDir(null) ?: context.filesDir, "wallpapers")
+    }
+
+    private fun hasImages(dir: File): Boolean =
+        dir.isDirectory && dir.listFiles()?.any { it.isFile && it.extension.lowercase() in EXTENSIONS } == true
 
     fun ensureDirectory(context: Context): File =
         directory(context).apply { if (!isDirectory) mkdirs() }
