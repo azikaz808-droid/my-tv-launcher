@@ -87,6 +87,12 @@ object SportsProvider {
         "ITALY: Serie A" to "Серия А",
         "GERMANY: Bundesliga" to "Бундеслига",
         "FRANCE: Ligue 1" to "Лига 1",
+        "WORLD: Champions League" to "Лига чемпионов",
+        "WORLD: Europa League" to "Лига Европы",
+        "WORLD: Conference League" to "Лига конференций",
+        "EUROPE: Champions League" to "Лига чемпионов",
+        "EUROPE: Europa League" to "Лига Европы",
+        "EUROPE: Conference League" to "Лига конференций",
     )
 
     /** Топ-клубы: их матчи держим в начале очереди, если совпадает время. */
@@ -159,18 +165,15 @@ object SportsProvider {
         // РПЛ на бесплатном тарифе football-data.org нет — добираем из Flashscore.
         flashscoreFootball(now, rplOnly = top5FromApi)?.let { events += it }
 
-        // 2) Биатлон: sportapi biathlonresults.com, при сбое — фид Flashscore.
-        val biathlon = ibuEvents(now) ?: eventList(text(feedUrl(41)), SportKind.BIATHLON, now, null)
-        biathlon?.let { events += it.take(16) }
-
-        // 3) Лыжи: календарь FIS Public API, при сбое — фид Flashscore.
-        val ski = fisCalendar(now) ?: eventList(text(feedUrl(40)), SportKind.SKI, now, null)
-        ski?.let { events += it.take(16) }
-
         val sorted = events
             .distinctBy { it.id }
-            .filter { it.startAt > now - 3 * 60 * 60_000L }
-            .sortedWith(compareByDescending<SportEvent> { it.live }.thenBy { it.startAt })
+            .filter { it.kind == SportKind.FOOTBALL && it.startAt > now - 3 * 60 * 60_000L }
+            .sortedWith(
+                compareByDescending<SportEvent> { it.live }
+                    .thenByDescending { it.league == "Лига чемпионов" }
+                    .thenByDescending { it.league == "РПЛ" }
+                    .thenBy { it.startAt },
+            )
             .take(MAX_EVENTS)
 
         if (sorted.isEmpty()) return@runCatching null
@@ -507,7 +510,7 @@ object SportsProvider {
     // ------------------------------------------------------------ Flashscore
 
     private fun flashscoreFootball(now: Long, rplOnly: Boolean): List<SportEvent>? {
-        val leagues = if (rplOnly) FS_LEAGUES.filterKeys { it.startsWith("RUSSIA") } else FS_LEAGUES
+        val leagues = if (rplOnly) FS_LEAGUES.filterKeys { it.startsWith("RUSSIA") || it.startsWith("WORLD") || it.startsWith("EUROPE") } else FS_LEAGUES
         return eventList(text(feedUrl(1)), SportKind.FOOTBALL, now, leagues)?.sortedBy { it.startAt }
     }
 
@@ -571,7 +574,11 @@ object SportsProvider {
             if (leagueMap != null) {
                 val za = f["ZA"]
                 if (za != null && home == null) {
-                    currentLeague = leagueMap[za]
+                    // Flashscore РґРѕР±Р°РІР»СЏРµС‚ СЃС‚Р°РґРёСЋ Рє РЅР°Р·РІР°РЅРёСЋ: "EUROPE: Champions League - League phase".
+                    // РЎРѕРїРѕСЃС‚Р°РІР»СЏРµРј Рё РїРѕ С‚РѕС‡РЅРѕРјСѓ СЃРѕРІРїР°РґРµРЅРёСЋ, Рё РїРѕ РїСЂРµС„РёРєСЃСѓ В«РєР»СЋС‡ - В».
+                    currentLeague = leagueMap.entries.firstOrNull { (key, _) ->
+                        za == key || za.startsWith("$key - ")
+                    }?.value
                     continue
                 }
                 if (home == null || away == null) continue

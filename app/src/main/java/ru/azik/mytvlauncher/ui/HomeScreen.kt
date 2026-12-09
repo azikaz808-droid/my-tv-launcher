@@ -85,6 +85,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ru.azik.mytvlauncher.ArticleActivity
 import ru.azik.mytvlauncher.data.AppEntry
 import ru.azik.mytvlauncher.data.AppRepository
 import ru.azik.mytvlauncher.data.ChannelsProvider
@@ -1245,13 +1246,51 @@ private fun safeFloat(prefs: android.content.SharedPreferences, key: String, fal
  * показываем во встроенной читалке ArticleActivity.
  */
 private fun openNewsArticle(context: android.content.Context, item: NewsItem) {
-    // Строго браузер пользователя («Браузер», com.internet.tvbrowser).
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(item.url))
+    val url = normalizeArticleUrl(item)
+    android.util.Log.i("NewsWidget", "open ${item.source}: ${item.title}")
+    android.util.Log.i("NewsWidget", "url=$url")
+    if (url.isBlank()) {
+        // Нет ссылки -- открываем хост сайта во встроенной читалке.
+        val home = NewsProvider.SOURCES.firstOrNull { it.title == item.source }?.url.orEmpty()
+        if (home.isNotBlank()) {
+            context.startActivity(
+                Intent(context, ArticleActivity::class.java)
+                    .putExtra(ArticleActivity.EXTRA_URL, home)
+                    .putExtra(ArticleActivity.EXTRA_TITLE, item.title)
+                    .putExtra(ArticleActivity.EXTRA_SOURCE, item.source)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+        return
+    }
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
         .setPackage("com.internet.tvbrowser")
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { context.startActivity(intent) }
-        .onFailure { android.util.Log.w("NewsWidget", "browser open failed: ${it.message}") }
-    android.util.Log.i("NewsWidget", "open ${item.source}: browser=com.internet.tvbrowser ${item.url}")
+        .onFailure {
+            android.util.Log.w("NewsWidget", "browser failed: ${it.message}; fallback ArticleActivity")
+            runCatching {
+                context.startActivity(
+                    Intent(context, ArticleActivity::class.java)
+                        .putExtra(ArticleActivity.EXTRA_URL, url)
+                        .putExtra(ArticleActivity.EXTRA_TITLE, item.title)
+                        .putExtra(ArticleActivity.EXTRA_SOURCE, item.source)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        }
+}
+
+/** Приводит ссылку к абсолютному виду. */
+private fun normalizeArticleUrl(item: NewsItem): String {
+    var u = item.url.trim()
+    if (u.startsWith("//")) u = "https:$u"
+    if (u.startsWith("http://", true) || u.startsWith("https://", true)) return u
+    val home = NewsProvider.SOURCES.firstOrNull { it.title == item.source }?.url.orEmpty()
+    if (home.isNotBlank() && u.isNotBlank()) {
+        runCatching { return java.net.URI(home).resolve(u).toString() }
+    }
+    return u
 }
 
 private fun readPrefs(context: android.content.Context): LauncherPrefs {
