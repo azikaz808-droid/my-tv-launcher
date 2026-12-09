@@ -17,6 +17,14 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
     <uses-permission android:name="android.permission.READ_TV_LISTINGS" />
+    <!-- Автозапуск после ребута (3.14): Google TV стирает a11y-службу при загрузке. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Скрипт выдаёт его через pm grant: без него BootReceiver не включит a11y-службу. -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
+    <!-- Выводить лаунчер из фона (boot receiver / keep-alive) на Android 10+. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Видимость всех установленных приложений (в т.ч. «Витрина ТВ»). -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
@@ -69,6 +77,16 @@
         android:persistent="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.MyTvLauncher">
+
+        <receiver
+            android:name=".BootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".keepalive.KeepAliveService"

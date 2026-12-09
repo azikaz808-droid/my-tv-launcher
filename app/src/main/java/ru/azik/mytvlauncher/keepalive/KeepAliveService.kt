@@ -13,6 +13,7 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import ru.azik.mytvlauncher.BootReceiver
 import ru.azik.mytvlauncher.MainActivity
 import ru.azik.mytvlauncher.R
 
@@ -55,7 +56,50 @@ class KeepAliveService : Service() {
             }
             running = true
         }
+        if (intent?.action == ACTION_BOOT_RECOVERY) {
+            scheduleBootRecovery()
+        }
         return START_STICKY
+    }
+
+    /**
+     * После ребута Google TV стирает службу доступности. Держим процесс FGS и несколько
+     * минут повторяем: включить a11y и вывести лаунчер на экран (пока это разрешено).
+     */
+    private fun scheduleBootRecovery() {
+        if (recoveryScheduled) return
+        recoveryScheduled = true
+        var attempt = 0
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val tick = object : Runnable {
+            override fun run() {
+                attempt++
+                runCatching {
+                    val cr = contentResolver
+                    val current = android.provider.Settings.Secure.getString(
+                        cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                    ).orEmpty()
+                    val component = BootReceiver.A11Y_COMPONENT
+                    if (!current.contains(component)) {
+                        android.provider.Settings.Secure.putString(
+                            cr,
+                            android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                            listOf(current, component).filter { it.isNotBlank() }.joinToString(":"),
+                        )
+                        android.provider.Settings.Secure.putInt(
+                            cr, android.provider.Settings.Secure.ACCESSIBILITY_ENABLED, 1,
+                        )
+                        Log.i(TAG, "a11y re-enabled (attempt $attempt)")
+                    }
+                    startActivity(
+                        Intent(this@KeepAliveService, MainActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }.onFailure { Log.w(TAG, "boot recovery $attempt failed: ${it.message}") }
+                if (attempt < 12) handler.postDelayed(this, 5_000)
+            }
+        }
+        handler.post(tick)
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -116,15 +160,29 @@ class KeepAliveService : Service() {
         private const val TAG = "KeepAlive"
         private const val CHANNEL_ID = "keep_alive"
         private const val NOTIFICATION_ID = 771
+        private const val ACTION_BOOT_RECOVERY = "ru.azik.mytvlauncher.action.BOOT_RECOVERY"
 
         @Volatile
         private var running = false
 
-        /** Включён ли keep-alive (ставится в MainActivity, чтобы сервис не будил систему зря). */
+        @Volatile
+        private var recoveryScheduled = false
+
+        /** Включает ли keep-alive (ставится в MainActivity, чтобы сервис не будил систему зря). */
         @Volatile
         var enabled = true
 
         fun isRunning(): Boolean = running
+
+        /** Запускает FGS с восстановлением после ребута (вызывается из BootReceiver). */
+        fun startBootRecovery(context: Context) {
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, KeepAliveService::class.java).setAction(ACTION_BOOT_RECOVERY),
+                )
+            }.onFailure { Log.w(TAG, "boot recovery start failed: ${it.message}") }
+        }
 
         /** Запускает FGS. Безопасно вызывать из UI: ошибки только логируются. */
         fun start(context: Context) {
