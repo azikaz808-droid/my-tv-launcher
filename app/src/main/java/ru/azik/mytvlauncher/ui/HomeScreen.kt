@@ -700,8 +700,12 @@ private fun HomeContent(
                 LaunchedEffect(insideWidget, currentId) {
                     if (!insideWidget) return@LaunchedEffect
                     val request = firstFocus.getOrPut(currentId) { FocusRequester() }
+                    // Ретрай нужен только пока Compose не отдал фокус карточке.
+                    // После успеха цикл обязан остановиться: иначе повторные
+                    // requestFocus каждые 180 мс «дёргают» фокус обратно на первую
+                    // карточку и съедают первые нажатия Влево/Вправо внутри LazyRow.
                     repeat(12) {
-                        runCatching { request.requestFocus() }
+                        if (runCatching { request.requestFocus() }.isSuccess) return@LaunchedEffect
                         delay(180)
                     }
                 }
@@ -747,6 +751,9 @@ private fun HomeContent(
                             .focusRequester(carouselFocus)
                             .onFocusChanged { boxFocused = it.isFocused }
                             .onPreviewKeyEvent { event ->
+                                // Фокус внутри виджета: все стрелки уходят в LazyRow напрямую,
+                                // карусель ничего не перехватывает и не дёргает фокус.
+                                if (insideWidget) return@onPreviewKeyEvent false
                                 // Автоповтор пульта игнорируем: одно нажатие — один виджет.
                                 if (event.nativeKeyEvent.repeatCount > 0) return@onPreviewKeyEvent true
                                 // KeyUp стрелок тоже съедаем, иначе система доскроллит второй раз.
