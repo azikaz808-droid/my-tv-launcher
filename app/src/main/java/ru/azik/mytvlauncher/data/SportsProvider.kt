@@ -109,6 +109,11 @@ object SportsProvider {
         "Borussia Dortmund" to "Боруссия Дортмунд",
         "Paris Saint-Germain" to "ПСЖ", "Paris SG" to "ПСЖ",
         "Arsenal" to "Арсенал", "Tottenham" to "Тоттенхэм",
+        "Borussia Dortmund" to "Боруссия Дортмунд", "Inter" to "Интер",
+        "PSV" to "ПСВ", "PSV Eindhoven" to "ПСВ", "Ajax" to "Аякс",
+        "Chelsea" to "Челси", "Hoffenheim" to "Хоффенхайм",
+        "Manchester City" to "Манчестер Сити", "Man City" to "Манчестер Сити",
+        "Sint-Truiden" to "Сент-Трюйден", "St. Truiden" to "Сент-Трюйден",
         "Tottenham Hotspur" to "Тоттенхэм",
     )
 
@@ -278,6 +283,10 @@ object SportsProvider {
             ccode == "ITA" && key.equals("Serie A", ignoreCase = true) -> "Серия А"
             ccode == "FRA" && key.contains("Ligue 1", ignoreCase = true) -> "Лига 1"
             ccode == "NED" && key.equals("Eredivisie", ignoreCase = true) -> "Эредивизи"
+            // Еврокубки тоже нужны: Лига чемпионов идёт отдельными «лигами».
+            key.contains("Champions League", ignoreCase = true) -> "Лига чемпионов"
+            key.contains("Europa League", ignoreCase = true) -> "Лига Европы"
+            key.contains("Conference League", ignoreCase = true) -> "Лига конференций"
             else -> null
         }
     }

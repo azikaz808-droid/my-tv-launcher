@@ -21,6 +21,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -666,66 +670,49 @@ private fun HomeContent(
                 val alpha = prefs.widgetOpacity.coerceIn(0.10f, 1f)
                 val ids = prefs.widgets.take(MAX_WIDGETS)
                 var widgetIndex by remember(ids) { mutableIntStateOf(0) }
-                var manual by remember { mutableStateOf(false) }
-                var insideWidget by remember { mutableStateOf(false) }
-                var boxFocused by remember { mutableStateOf(false) }
-                val lastSwitchMs = remember { longArrayOf(0L) }
-                val carouselFocus = remember { FocusRequester() }
-                val contentFocus = remember { FocusRequester() }
-                // Фокус на первую карточку активного виджета: DOWN должен сразу
-                // подсвечивать карточку, а не «съедать» первое нажатие.
+                val anchors = remember { mutableMapOf<String, FocusRequester>() }
+                var carouselHasFocus by remember { mutableStateOf(false) }
+                val pagesScroll = rememberScrollState()
                 val firstFocus = remember { mutableMapOf<String, FocusRequester>() }
-                val focusManager = LocalFocusManager.current
                 val currentId = ids[widgetIndex.coerceIn(0, ids.lastIndex)]
+                val pageWidth = LocalConfiguration.current.screenWidthDp.dp
+                val density = LocalDensity.current
 
-                // Фокус после старта ставим на карусель, чтобы D-pad сразу листал виджеты.
-                // Плитки приложений тоже просят фокус при появлении — поэтому несколько попыток.
-                LaunchedEffect(Unit) {
-                    repeat(12) {
-                        delay(250)
-                        if (!boxFocused) runCatching { carouselFocus.requestFocus() }
+                // Стандартный фокус: стартуем на якоре карусели, дальше Android сам
+                // переключает виджеты (влево/вправо) и спускает фокус в карточки (вниз).
+                LaunchedEffect(ids) {
+                    delay(600)
+                    repeat(40) { i ->
+                        try {
+                            val fr = anchors.getOrPut(ids.first()) { FocusRequester() }
+                            fr.requestFocus()
+                        } catch (_: Exception) {
+                        }
+                        delay(500)
                     }
                 }
 
-                // Пока фокус не внутри виджета и пользователь не листал вручную — карусель
-                // сама плавно меняет виджеты (интервал задаётся в настройках).
-                LaunchedEffect(prefs.carouselSeconds, manual, insideWidget, ids.size) {
-                    if (prefs.carouselSeconds <= 0 || manual || insideWidget || ids.size < 2) return@LaunchedEffect
+                // Никаких перехватчиков клавиш: фокусом управляет стандартный
+                // FocusManager Compose. Каждая страница виджета — якорь сверху
+                // и содержимое под ним: Влево/Вправо ходят между якорями,
+                // Вниз — на карточки, дальше LazyRow листает сам.
+                LaunchedEffect(prefs.carouselSeconds, ids.size, carouselHasFocus) {
+                    if (prefs.carouselSeconds <= 0 || ids.size < 2 || carouselHasFocus) return@LaunchedEffect
                     while (true) {
                         delay(prefs.carouselSeconds * 1000L)
-                        widgetIndex = (widgetIndex + 1) % ids.size
+                        if (!carouselHasFocus) {
+                            val step = with(density) { pageWidth.toPx() }.toInt()
+                            pagesScroll.animateScrollTo(((widgetIndex + 1) % ids.size) * step)
+                        }
                     }
-                }
-
-                LaunchedEffect(insideWidget, currentId) {
-                    if (!insideWidget) return@LaunchedEffect
-                    val request = firstFocus.getOrPut(currentId) { FocusRequester() }
-                    // Ретрай нужен только пока Compose не отдал фокус карточке.
-                    // После успеха цикл обязан остановиться: иначе повторные
-                    // requestFocus каждые 180 мс «дёргают» фокус обратно на первую
-                    // карточку и съедают первые нажатия Влево/Вправо внутри LazyRow.
-                    repeat(12) {
-                        if (runCatching { request.requestFocus() }.isSuccess) return@LaunchedEffect
-                        delay(180)
-                    }
-                }
-
-                // BACK из содержимого виджета возвращает фокус на уровень карусели, а не выходит из лаунчера.
-                BackHandler(enabled = insideWidget) {
-                    insideWidget = false
-                    runCatching { carouselFocus.requestFocus() }
                 }
 
                 Column(Modifier.fillMaxWidth()) {
-                    // Точки-индикаторы видны при ручном листании/внутри виджета. Место под них
-                    // зарезервировано всегда — иначе их появление дёргает layout и сбрасывает
-                    // фокус с карточки в момент, когда пользователь только что нажал DOWN.
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(18.dp)
-                            .padding(bottom = 8.dp)
-                            .alpha(if (manual || insideWidget) 1f else 0f),
+                            .padding(bottom = 8.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -742,121 +729,37 @@ private fun HomeContent(
                             )
                         }
                     }
-                    // Невидимый «якорь» фокуса на уровне карусели: держит D-pad на виджетах,
-                    // а DOWN отправляет фокус внутрь содержимого (на карточки).
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(1.dp)
-                            .focusRequester(carouselFocus)
-                            .onFocusChanged { boxFocused = it.isFocused }
-                            .onPreviewKeyEvent { event ->
-                                // Фокус внутри виджета: все стрелки уходят в LazyRow напрямую,
-                                // карусель ничего не перехватывает и не дёргает фокус.
-                                if (insideWidget) return@onPreviewKeyEvent false
-                                // Автоповтор пульта игнорируем: одно нажатие — один виджет.
-                                if (event.nativeKeyEvent.repeatCount > 0) return@onPreviewKeyEvent true
-                                // KeyUp стрелок тоже съедаем, иначе система доскроллит второй раз.
-                                if (event.type == KeyEventType.KeyUp) {
-                                    return@onPreviewKeyEvent when (event.key) {
-                                        Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp,
-                                        Key.DirectionDown, Key.Back -> true
-                                        else -> false
-                                    }
-                                }
-                                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                android.util.Log.d(
-                                    "Carousel",
-                                    "key=${event.key} idx=$widgetIndex size=${ids.size} manual=$manual inside=$insideWidget",
-                                )
-                                when (event.key) {
-                                    Key.DirectionLeft -> {
-                                        if (ids.size < 2) return@onPreviewKeyEvent false
-                                        if (!debounce(lastSwitchMs)) return@onPreviewKeyEvent true
-                                        manual = true
-                                        insideWidget = false
-                                        widgetIndex = (widgetIndex - 1 + ids.size) % ids.size
-                                        // Фокус не должен «проваливаться» в карточки при листании
-                                        // виджетов — возвращаем его на уровень карусели.
-                                        runCatching { carouselFocus.requestFocus() }
-                                        true
-                                    }
-
-                                    Key.DirectionRight -> {
-                                        if (ids.size < 2) return@onPreviewKeyEvent false
-                                        if (!debounce(lastSwitchMs)) return@onPreviewKeyEvent true
-                                        manual = true
-                                        insideWidget = false
-                                        widgetIndex = (widgetIndex + 1) % ids.size
-                                        runCatching { carouselFocus.requestFocus() }
-                                        true
-                                    }
-
-                                    Key.DirectionUp -> {
-                                        manual = true
-                                        false
-                                    }
-
-                                    Key.DirectionDown -> {
-                                        // Сразу ставим фокус на ПЕРВУЮ карточку виджета:
-                                        // DOWN не должен «съедать» первое нажатие. У каждого
-                                        // виджета свой FocusRequester на первую карточку.
-                                        val request = firstFocus.getOrPut(currentId) { FocusRequester() }
-                                        val focusedCard = runCatching { request.requestFocus() }.isSuccess
-                                        android.util.Log.d(
-                                            "Carousel",
-                                            "down focusedCard=$focusedCard id=$currentId",
-                                        )
-                                        if (focusedCard) {
-                                            // Фокус уже на карточке — BACK должен вернуть
-                                            // на карусель. manual не трогаем: точки уже
-                                            // зарезервированы, layout не дёргается.
-                                            insideWidget = true
-                                        } else {
-                                            runCatching { contentFocus.requestFocus() }
-                                            focusManager.moveFocus(FocusDirection.Down)
-                                        }
-                                        true
-                                    }
-
-                                    else -> false
-                                }
-                            }
-                            .focusable(),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 28.dp)
-                            .height(WidgetHeight)
-                            .alpha(alpha)
-                            .focusRequester(contentFocus)
-                            .focusable()
-                            // Фокус ушёл внутрь виджета — запоминаем это, чтобы BACK
-                            // вернул на карусель, а не закрыл лаунчер.
-                            .onFocusChanged { state ->
-                                if (state.hasFocus) insideWidget = true
-                            },
+                    Row(
+                        Modifier.fillMaxWidth().onFocusChanged { carouselHasFocus = it.hasFocus },
                     ) {
-                        AnimatedContent(
-                            targetState = currentId,
-                            transitionSpec = {
-                                val from = ids.indexOf(initialState)
-                                val to = ids.indexOf(targetState)
-                                val forward = to >= from
-                                val spec = tween<IntOffset>(durationMillis = 420)
-                                if (forward) {
-                                    (slideInHorizontally(spec) { it / 4 } + fadeIn(tween(400))) togetherWith
-                                        (slideOutHorizontally(spec) { -it / 4 } + fadeOut(tween(280)))
-                                } else {
-                                    (slideInHorizontally(spec) { -it / 4 } + fadeIn(tween(400))) togetherWith
-                                        (slideOutHorizontally(spec) { it / 4 } + fadeOut(tween(280)))
-                                }
-                            },
-                            label = "widgetCarousel",
-                        ) { id ->
-                            Box(Modifier.fillMaxSize()) {
-                            when (id) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(pagesScroll),
+                        ) {
+                            ids.forEachIndexed { index, id ->
+                                Column(Modifier.width(pageWidth)) {
+                                    // Фокусная полоска НАД карточками: стандартный
+                                    // DOWN/UP переводит фокус между ней и карточками,
+                                    // LEFT/RIGHT — между полосками соседних виджетов.
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .height(18.dp)
+                                            .focusRequester(anchors.getOrPut(id) { FocusRequester() })
+                                            .onFocusChanged {
+                                                android.util.Log.d("Carousel", "anchor id=$id focused=${it.isFocused}")
+                                                if (it.isFocused) widgetIndex = index
+                                            }
+                                            .focusable(),
+                                    )
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .height(WidgetHeight)
+                                            .alpha(alpha),
+                                    ) {
+                                    when (id) {
                                 "news" -> NewsWidget(
                                     entries = news,
                                     updatedAt = newsAt,
@@ -872,7 +775,7 @@ private fun HomeContent(
                                     Modifier.fillMaxSize(),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    SportsWidget(sports, Modifier.fillMaxWidth().height(218.dp))
+                                    SportsWidget(sports, Modifier.fillMaxSize())
                                 }
                                 "youtube" -> YouTubeWidget(
                                     videos = videos,
@@ -961,6 +864,8 @@ private fun HomeContent(
                                     firstFocus = firstFocus.getOrPut("channels") { FocusRequester() },
                                 ) { channel -> ChannelsProvider.openChannel(context, channel) }
                             }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1340,17 +1245,13 @@ private fun safeFloat(prefs: android.content.SharedPreferences, key: String, fal
  * показываем во встроенной читалке ArticleActivity.
  */
 private fun openNewsArticle(context: android.content.Context, item: NewsItem) {
-    // Статья всегда открывается ВНУТРИ лаунчера (ArticleActivity/WebView) явным интентом.
-    // Внешний браузер на Google TV часто открывает стартовую страницу вместо ссылки,
-    // а резолвер может отдать плеер, перехвативший http.
-    val intent = Intent(context, ru.azik.mytvlauncher.ArticleActivity::class.java)
-        .putExtra(ru.azik.mytvlauncher.ArticleActivity.EXTRA_URL, item.url)
-        .putExtra(ru.azik.mytvlauncher.ArticleActivity.EXTRA_TITLE, item.title)
-        .putExtra(ru.azik.mytvlauncher.ArticleActivity.EXTRA_SOURCE, item.source)
+    // Строго браузер пользователя («Браузер», com.internet.tvbrowser).
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(item.url))
+        .setPackage("com.internet.tvbrowser")
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { context.startActivity(intent) }
-        .onFailure { android.util.Log.w("NewsWidget", "open failed: ${it.message}") }
-    android.util.Log.i("NewsWidget", "open ${item.source}: article=explicit ${item.url}")
+        .onFailure { android.util.Log.w("NewsWidget", "browser open failed: ${it.message}") }
+    android.util.Log.i("NewsWidget", "open ${item.source}: browser=com.internet.tvbrowser ${item.url}")
 }
 
 private fun readPrefs(context: android.content.Context): LauncherPrefs {

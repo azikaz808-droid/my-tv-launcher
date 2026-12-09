@@ -51,7 +51,7 @@ import ru.azik.mytvlauncher.ui.theme.LocalTvPalette
 private val RowHeight = 44.dp
 private val DividerHeight = 1.dp
 
-/** Вертикальная бегущая строка со спортивными событиями (МСК), зацикленная без пустот. */
+/** Компактная сетка матчей (2 колонки): время, команды, счёт — как в мобильном приложении. */
 @Composable
 fun SportsWidget(
     snapshot: SportsSnapshot?,
@@ -61,76 +61,56 @@ fun SportsWidget(
     val palette = LocalTvPalette.current
     val events = remember(snapshot) { snapshot?.events.orEmpty() }
 
-    // Стеклянная карточка: крупный заголовок, под ним аккуратный список матчей.
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(26.dp))
+            .clip(RoundedCornerShape(22.dp))
             .background(Brush.verticalGradient(listOf(palette.cardTop, palette.cardBottom)))
             .drawBehind {
                 drawRoundRect(
                     color = palette.cardBorder,
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(26.dp.toPx()),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(22.dp.toPx()),
                     style = Stroke(width = 1.dp.toPx()),
                 )
             }
-            .padding(horizontal = 22.dp, vertical = 16.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Column(Modifier.fillMaxSize()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(10.dp).clip(CircleShape).background(palette.accentAlt)
-                )
-                Spacer(Modifier.width(10.dp))
+                Box(Modifier.size(9.dp).clip(CircleShape).background(palette.accentAlt))
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Спорт сегодня",
+                    text = "Спорт · МСК",
                     color = palette.textPrimary,
-                    fontSize = 24.sp,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
-                )
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = "МСК",
-                    color = palette.textSecondary,
-                    fontSize = 11.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(palette.glassTop.copy(alpha = 0.14f))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
                 Spacer(Modifier.weight(1f))
                 if (events.isNotEmpty()) {
                     Text(
                         text = "${events.size} событий",
                         color = palette.textSecondary,
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                     )
                 }
             }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "футбол · лыжи · биатлон",
-                color = palette.textSecondary.copy(alpha = 0.8f),
-                fontSize = 11.sp,
-            )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             if (events.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                         text = if (snapshot == null) "Нет данных — проверьте сеть" else "Событий нет",
                         color = palette.textSecondary,
-                        fontSize = 14.sp,
+                        fontSize = 13.sp,
                     )
                 }
             } else {
-                // Сетка 3×3: на экране сразу 6–9 событий, остальные — вертикальным скроллом.
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
+                    columns = GridCells.Fixed(2),
                     modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     items(events.size) { index ->
-                        SportsEventCard(events[index], Modifier.fillMaxWidth().height(112.dp))
+                        SportsEventCard(events[index], Modifier.fillMaxWidth().height(46.dp))
                     }
                 }
             }
@@ -152,72 +132,47 @@ private fun SportsEventCard(event: SportEvent, modifier: Modifier = Modifier) {
         SportKind.SKI -> "🎿"
         SportKind.BIATHLON -> "🎯"
     }
-    Column(
+    Row(
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(
-                Brush.verticalGradient(
-                    listOf(palette.cardTop.copy(alpha = 0.96f), palette.cardBottom.copy(alpha = 0.96f)),
-                )
-            )
-            .drawBehind {
-                drawRoundRect(
-                    color = palette.cardBorder,
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(18.dp.toPx()),
-                    style = Stroke(width = 1.dp.toPx()),
-                )
-            }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.glassTop.copy(alpha = 0.10f))
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = if (event.timeKnown) SportsProvider.timeText(event.startAt)
+            else SportsProvider.dateText(event.startAt),
+            color = accent,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.width(44.dp),
+        )
+        Column(Modifier.weight(1f)) {
             Text(
-                text = if (event.timeKnown) SportsProvider.timeText(event.startAt)
-                else SportsProvider.dateText(event.startAt),
-                color = accent,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
+                text = event.title,
+                color = palette.textPrimary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
             )
-            Spacer(Modifier.weight(1f))
-            if (event.live) {
-                Box(Modifier.size(9.dp).clip(CircleShape).background(palette.down))
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(text = icon, fontSize = 13.sp)
-            Spacer(Modifier.width(6.dp))
             Text(
-                text = event.league.ifBlank { "Спорт" },
+                text = "${icon} ${event.league.ifBlank { "Спорт" }}",
                 color = palette.textSecondary,
-                fontSize = 10.sp,
+                fontSize = 9.sp,
                 maxLines = 1,
             )
         }
-        Text(
-            text = event.title,
-            color = palette.textPrimary,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 3,
-        )
-        Spacer(Modifier.weight(1f))
         if (event.score != null) {
             Text(
                 text = event.score,
                 color = accent,
-                fontSize = 24.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
-            )
-        } else if (event.venue.isNotBlank()) {
-            Text(
-                text = event.venue,
-                color = palette.textSecondary,
-                fontSize = 10.sp,
-                maxLines = 1,
             )
         }
     }
 }
+
 
 @Composable
 private fun SportsMatchRow(event: SportEvent) {
