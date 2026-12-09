@@ -767,7 +767,11 @@ private fun HomeContent(
                                         if (ids.size < 2) return@onPreviewKeyEvent false
                                         if (!debounce(lastSwitchMs)) return@onPreviewKeyEvent true
                                         manual = true
+                                        insideWidget = false
                                         widgetIndex = (widgetIndex - 1 + ids.size) % ids.size
+                                        // Фокус не должен «проваливаться» в карточки при листании
+                                        // виджетов — возвращаем его на уровень карусели.
+                                        runCatching { carouselFocus.requestFocus() }
                                         true
                                     }
 
@@ -775,7 +779,9 @@ private fun HomeContent(
                                         if (ids.size < 2) return@onPreviewKeyEvent false
                                         if (!debounce(lastSwitchMs)) return@onPreviewKeyEvent true
                                         manual = true
+                                        insideWidget = false
                                         widgetIndex = (widgetIndex + 1) % ids.size
+                                        runCatching { carouselFocus.requestFocus() }
                                         true
                                     }
 
@@ -1327,29 +1333,17 @@ private fun safeFloat(prefs: android.content.SharedPreferences, key: String, fal
  * показываем во встроенной читалке ArticleActivity.
  */
 private fun openNewsArticle(context: android.content.Context, item: NewsItem) {
-    val uri = Uri.parse(item.url)
-    val viewIntent = Intent(Intent.ACTION_VIEW, uri)
-    val resolved = runCatching {
-        context.packageManager.resolveActivity(viewIntent, 0)
-    }.getOrNull()
-    // Только настоящий браузер. OttPlay и прочие плееры тоже перехватывают http,
-    // поэтому проверяем имя пакета, а не просто "нашёлся резолвер".
-    val pkg = resolved?.activityInfo?.packageName.orEmpty()
-    val hasBrowser = listOf(
-        "chrome", "browser", "firefox", "opera", "edge", "duckduckgo", "brave", "yandex",
-    ).any { pkg.contains(it, ignoreCase = true) }
-    val intent = if (hasBrowser) {
-        viewIntent
-    } else {
-        Intent(context, ru.azik.mytvlauncher.ArticleActivity::class.java)
-            .putExtra(ru.azik.mytvlauncher.ArticleActivity.EXTRA_URL, item.url)
-            .putExtra(ru.azik.mytvlauncher.ArticleActivity.EXTRA_TITLE, item.title)
-            .putExtra(ru.azik.mytvlauncher.ArticleActivity.EXTRA_SOURCE, item.source)
-    }
-    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    // Статья всегда открывается ВНУТРИ лаунчера (ArticleActivity/WebView) явным интентом.
+    // Внешний браузер на Google TV часто открывает стартовую страницу вместо ссылки,
+    // а резолвер может отдать плеер, перехвативший http.
+    val intent = Intent(context, ru.azik.mytvlauncher.ArticleActivity::class.java)
+        .putExtra(ru.azik.mytvlauncher.ArticleActivity.EXTRA_URL, item.url)
+        .putExtra(ru.azik.mytvlauncher.ArticleActivity.EXTRA_TITLE, item.title)
+        .putExtra(ru.azik.mytvlauncher.ArticleActivity.EXTRA_SOURCE, item.source)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { context.startActivity(intent) }
         .onFailure { android.util.Log.w("NewsWidget", "open failed: ${it.message}") }
-    android.util.Log.i("NewsWidget", "open ${item.source}: browser=$hasBrowser")
+    android.util.Log.i("NewsWidget", "open ${item.source}: article=explicit ${item.url}")
 }
 
 private fun readPrefs(context: android.content.Context): LauncherPrefs {

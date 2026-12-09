@@ -20,6 +20,9 @@ import androidx.compose.material3.Text
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -119,14 +122,15 @@ fun SportsWidget(
                     )
                 }
             } else {
-                // Горизонтальная лента крупных карточек: на экране сразу 3 события,
-                // остальные листаются вправо пультом.
-                LazyRow(
-                    Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                // Сетка 3×3: на экране сразу 6–9 событий, остальные — вертикальным скроллом.
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(events) { event ->
-                        SportsEventCard(event, Modifier.fillParentMaxWidth(0.32f))
+                    items(events.size) { index ->
+                        SportsEventCard(events[index], Modifier.fillMaxWidth().height(112.dp))
                     }
                 }
             }
