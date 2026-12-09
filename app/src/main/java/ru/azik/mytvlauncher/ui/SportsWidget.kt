@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -118,10 +119,98 @@ fun SportsWidget(
                     )
                 }
             } else {
-                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    events.take(6).forEach { event -> SportsMatchRow(event) }
+                // Горизонтальная лента крупных карточек: на экране сразу 3 события,
+                // остальные листаются вправо пультом.
+                LazyRow(
+                    Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    items(events) { event ->
+                        SportsEventCard(event, Modifier.fillParentMaxWidth(0.32f))
+                    }
                 }
             }
+        }
+    }
+}
+
+
+@Composable
+private fun SportsEventCard(event: SportEvent, modifier: Modifier = Modifier) {
+    val palette = LocalTvPalette.current
+    val accent = when (event.kind) {
+        SportKind.FOOTBALL -> palette.accent
+        SportKind.SKI -> palette.accentAlt
+        SportKind.BIATHLON -> palette.up
+    }
+    val icon = when (event.kind) {
+        SportKind.FOOTBALL -> "⚽"
+        SportKind.SKI -> "🎿"
+        SportKind.BIATHLON -> "🎯"
+    }
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(palette.cardTop.copy(alpha = 0.96f), palette.cardBottom.copy(alpha = 0.96f)),
+                )
+            )
+            .drawBehind {
+                drawRoundRect(
+                    color = palette.cardBorder,
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(18.dp.toPx()),
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+            }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = if (event.timeKnown) SportsProvider.timeText(event.startAt)
+                else SportsProvider.dateText(event.startAt),
+                color = accent,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.weight(1f))
+            if (event.live) {
+                Box(Modifier.size(9.dp).clip(CircleShape).background(palette.down))
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(text = icon, fontSize = 13.sp)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = event.league.ifBlank { "Спорт" },
+                color = palette.textSecondary,
+                fontSize = 10.sp,
+                maxLines = 1,
+            )
+        }
+        Text(
+            text = event.title,
+            color = palette.textPrimary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 3,
+        )
+        Spacer(Modifier.weight(1f))
+        if (event.score != null) {
+            Text(
+                text = event.score,
+                color = accent,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        } else if (event.venue.isNotBlank()) {
+            Text(
+                text = event.venue,
+                color = palette.textSecondary,
+                fontSize = 10.sp,
+                maxLines = 1,
+            )
         }
     }
 }

@@ -672,6 +672,9 @@ private fun HomeContent(
                 val lastSwitchMs = remember { longArrayOf(0L) }
                 val carouselFocus = remember { FocusRequester() }
                 val contentFocus = remember { FocusRequester() }
+                // Фокус на первую карточку активного виджета: DOWN должен сразу
+                // подсвечивать карточку, а не «съедать» первое нажатие.
+                val firstFocus = remember { mutableMapOf<String, FocusRequester>() }
                 val focusManager = LocalFocusManager.current
                 val currentId = ids[widgetIndex.coerceIn(0, ids.lastIndex)]
 
@@ -694,6 +697,15 @@ private fun HomeContent(
                     }
                 }
 
+                LaunchedEffect(insideWidget, currentId) {
+                    if (!insideWidget) return@LaunchedEffect
+                    val request = firstFocus.getOrPut(currentId) { FocusRequester() }
+                    repeat(12) {
+                        runCatching { request.requestFocus() }
+                        delay(180)
+                    }
+                }
+
                 // BACK из содержимого виджета возвращает фокус на уровень карусели, а не выходит из лаунчера.
                 BackHandler(enabled = insideWidget) {
                     insideWidget = false
@@ -701,28 +713,29 @@ private fun HomeContent(
                 }
 
                 Column(Modifier.fillMaxWidth()) {
-                    // Точки-индикаторы появляются, когда карусель листают вручную или вошли внутрь.
-                    if (manual || insideWidget) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(18.dp)
-                                .padding(bottom = 8.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            ids.indices.forEach { i ->
-                                Box(
-                                    Modifier
-                                        .padding(horizontal = 3.dp)
-                                        .size(if (i == widgetIndex) 9.dp else 6.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (i == widgetIndex) palette.accent
-                                            else palette.textSecondary.copy(alpha = 0.35f),
-                                        ),
-                                )
-                            }
+                    // Точки-индикаторы видны при ручном листании/внутри виджета. Место под них
+                    // зарезервировано всегда — иначе их появление дёргает layout и сбрасывает
+                    // фокус с карточки в момент, когда пользователь только что нажал DOWN.
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(18.dp)
+                            .padding(bottom = 8.dp)
+                            .alpha(if (manual || insideWidget) 1f else 0f),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ids.indices.forEach { i ->
+                            Box(
+                                Modifier
+                                    .padding(horizontal = 3.dp)
+                                    .size(if (i == widgetIndex) 9.dp else 6.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (i == widgetIndex) palette.accent
+                                        else palette.textSecondary.copy(alpha = 0.35f),
+                                    ),
+                            )
                         }
                     }
                     // Невидимый «якорь» фокуса на уровне карусели: держит D-pad на виджетах,
@@ -772,14 +785,21 @@ private fun HomeContent(
                                     }
 
                                     Key.DirectionDown -> {
-                                        // Если обычный поиск фокуса вниз не сработал (например,
-                                        // соседние карточки лежат внутри AnimatedContent), отдаём
-                                        // фокус содержимому виджета, а оно уже подхватит карточку.
-                                        val moved = focusManager.moveFocus(FocusDirection.Down)
-                                        android.util.Log.d("Carousel", "down moved=$moved")
-                                        if (!moved) {
-                                            // Второй шаг: отдаём фокус площадке виджета и сразу
-                                            // пробуем уйти на первую карточку.
+                                        // Сразу ставим фокус на ПЕРВУЮ карточку виджета:
+                                        // DOWN не должен «съедать» первое нажатие. У каждого
+                                        // виджета свой FocusRequester на первую карточку.
+                                        val request = firstFocus.getOrPut(currentId) { FocusRequester() }
+                                        val focusedCard = runCatching { request.requestFocus() }.isSuccess
+                                        android.util.Log.d(
+                                            "Carousel",
+                                            "down focusedCard=$focusedCard id=$currentId",
+                                        )
+                                        if (focusedCard) {
+                                            // Фокус уже на карточке — BACK должен вернуть
+                                            // на карусель. manual не трогаем: точки уже
+                                            // зарезервированы, layout не дёргается.
+                                            insideWidget = true
+                                        } else {
                                             runCatching { contentFocus.requestFocus() }
                                             focusManager.moveFocus(FocusDirection.Down)
                                         }
@@ -799,8 +819,10 @@ private fun HomeContent(
                             .alpha(alpha)
                             .focusRequester(contentFocus)
                             .focusable()
+                            // Фокус ушёл внутрь виджета — запоминаем это, чтобы BACK
+                            // вернул на карусель, а не закрыл лаунчер.
                             .onFocusChanged { state ->
-                                insideWidget = state.hasFocus
+                                if (state.hasFocus) insideWidget = true
                             },
                     ) {
                         AnimatedContent(
@@ -826,17 +848,13 @@ private fun HomeContent(
                                     entries = news,
                                     updatedAt = newsAt,
                                     modifier = Modifier.fillMaxSize(),
+                                    firstFocus = firstFocus.getOrPut("news") { FocusRequester() },
                                     onOpen = { item -> openNewsArticle(context, item) },
                                 )
                                 "weather" -> WeatherWidget(weather, Modifier.fillMaxSize())
                                 // Крипта и Спорт — компактные карточки по центру, а не
                                 // на весь экран: так они не выглядят пустыми.
-                                "crypto" -> Box(
-                                    Modifier.fillMaxSize(),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    CryptoWidget(crypto, Modifier.fillMaxWidth().height(218.dp))
-                                }
+                                "crypto" -> CryptoWidget(crypto, Modifier.fillMaxSize())
                                 "sport" -> Box(
                                     Modifier.fillMaxSize(),
                                     contentAlignment = Alignment.Center,
@@ -847,6 +865,7 @@ private fun HomeContent(
                                     videos = videos,
                                     updatedAt = ytUpdated,
                                     modifier = Modifier.fillMaxSize(),
+                                    firstFocus = firstFocus.getOrPut("youtube") { FocusRequester() },
                                     onOpenHome = {
                                         // Баннер ведёт на главную ленту NoDpiTube.
                                         scope.launch(Dispatchers.IO) { ChannelsProvider.openSmartTubeHome(context) }
@@ -896,6 +915,7 @@ private fun HomeContent(
                                         accent = accent,
                                         cards = cards,
                                         modifier = Modifier.fillMaxSize(),
+                                        firstFocus = firstFocus.getOrPut(currentId) { FocusRequester() },
                                         emptyTitle = if (isAlpac) "Открыть ALPAC" else "Открыть Seena",
                                         emptyHint = "Нет данных Watch Next",
                                         onEmptyClick = {
@@ -925,6 +945,7 @@ private fun HomeContent(
                                 "channels" -> ChannelsWidget(
                                     channels = ChannelsProvider.tiles,
                                     modifier = Modifier.fillMaxSize(),
+                                    firstFocus = firstFocus.getOrPut("channels") { FocusRequester() },
                                 ) { channel -> ChannelsProvider.openChannel(context, channel) }
                             }
                             }

@@ -146,15 +146,15 @@ private fun CoinTile(quote: CoinQuote?, modifier: Modifier = Modifier) {
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .background(tileBg(palette))
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+            .padding(horizontal = 12.dp, vertical = 9.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (quote != null) CoinAvatar(quote.symbol, quote.iconUrl, quote.badge, 14.dp)
-            Spacer(Modifier.width(5.dp))
+            if (quote != null) CoinAvatar(quote.symbol, quote.iconUrl, quote.badge, 20.dp)
+            Spacer(Modifier.width(7.dp))
             Text(
                 text = quote?.symbol ?: "—",
                 color = palette.textPrimary,
-                fontSize = 10.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
             )
@@ -163,7 +163,7 @@ private fun CoinTile(quote: CoinQuote?, modifier: Modifier = Modifier) {
         Text(
             text = quote?.let { CryptoProvider.formatPrice(it.usd) } ?: "—",
             color = palette.textPrimary,
-            fontSize = 13.sp,
+            fontSize = 18.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             softWrap = false,
@@ -172,7 +172,7 @@ private fun CoinTile(quote: CoinQuote?, modifier: Modifier = Modifier) {
             Text(
                 text = signed(quote.change24),
                 color = if (quote.change24 >= 0) palette.up else palette.down,
-                fontSize = 9.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
             )
@@ -189,24 +189,24 @@ private fun RatioTile(snapshot: CryptoSnapshot, modifier: Modifier = Modifier) {
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .background(tileBg(palette))
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+            .padding(horizontal = 12.dp, vertical = 9.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = "VTHO/VET",
                 color = palette.textPrimary,
-                fontSize = 10.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 modifier = Modifier.weight(1f),
             )
-            Sparkline(spark, Modifier.width(34.dp).height(10.dp))
+            Sparkline(spark, Modifier.width(52.dp).height(16.dp))
         }
         Spacer(Modifier.height(1.dp))
         Text(
             text = CryptoProvider.formatRatio(snapshot.vthoPerVet),
             color = palette.textPrimary,
-            fontSize = 13.sp,
+            fontSize = 18.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             softWrap = false,
@@ -214,7 +214,7 @@ private fun RatioTile(snapshot: CryptoSnapshot, modifier: Modifier = Modifier) {
         Text(
             text = signed(change),
             color = if (change >= 0) palette.up else palette.down,
-            fontSize = 9.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
         )

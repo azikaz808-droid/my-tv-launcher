@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -41,6 +42,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -176,6 +179,7 @@ fun YouTubeWidget(
     videos: List<YtVideo>,
     updatedAt: Long,
     modifier: Modifier = Modifier,
+    firstFocus: FocusRequester? = null,
     onOpenHome: () -> Unit,
     onPlay: (YtVideo) -> Unit,
 ) {
@@ -205,8 +209,16 @@ fun YouTubeWidget(
                         horizontalArrangement = Arrangement.spacedBy(gap),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        items(videos.take(9)) { video ->
-                            YouTubeCard(context, video, cardWidth, onPlay)
+                        itemsIndexed(videos.take(9)) { index, video ->
+                            YouTubeCard(
+                                context = context,
+                                video = video,
+                                width = cardWidth,
+                                onPlay = onPlay,
+                                modifier = if (index == 0 && firstFocus != null) {
+                                    Modifier.focusRequester(firstFocus)
+                                } else Modifier,
+                            )
                         }
                     }
                 }
@@ -221,6 +233,7 @@ private fun YouTubeCard(
     video: YtVideo,
     width: Dp,
     onPlay: (YtVideo) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val palette = LocalTvPalette.current
     val thumb = rememberThumb(
@@ -235,7 +248,7 @@ private fun YouTubeCard(
         .joinToString(" · ")
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .width(width)
             .fillMaxHeight()
             .graphicsLayer {
@@ -413,6 +426,7 @@ fun MoviesWidget(
     accent: Color,
     cards: List<MovieCard>,
     modifier: Modifier = Modifier,
+    firstFocus: FocusRequester? = null,
     emptyTitle: String = "",
     emptyHint: String = "",
     onEmptyClick: (() -> Unit)? = null,
@@ -436,8 +450,18 @@ fun MoviesWidget(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(end = 6.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    items(cards.take(10), key = { it.intentUri.ifBlank { it.title } }) { card ->
-                        MoviePoster(card, accent, onClick)
+                    itemsIndexed(
+                        cards.take(10),
+                        key = { _, card -> card.intentUri.ifBlank { card.title } },
+                    ) { index, card ->
+                        MoviePoster(
+                            card,
+                            accent,
+                            onClick,
+                            modifier = if (index == 0 && firstFocus != null) {
+                                Modifier.focusRequester(firstFocus)
+                            } else Modifier,
+                        )
                     }
                 }
             }
@@ -500,14 +524,19 @@ private fun EmptyAppBanner(
 }
 
 @Composable
-private fun MoviePoster(card: MovieCard, accent: Color, onClick: (MovieCard) -> Unit) {
+private fun MoviePoster(
+    card: MovieCard,
+    accent: Color,
+    onClick: (MovieCard) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     val poster = rememberThumb(context, "mv_${card.intentUri.hashCode()}", card.poster)
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .width(146.dp)
             .fillMaxHeight()
             .padding(3.dp)
@@ -581,6 +610,7 @@ private fun MoviePoster(card: MovieCard, accent: Color, onClick: (MovieCard) -> 
 fun ChannelsWidget(
     channels: List<ChannelTile>,
     modifier: Modifier = Modifier,
+    firstFocus: FocusRequester? = null,
     onChannel: (ChannelTile) -> Unit,
 ) {
     val palette = LocalTvPalette.current
@@ -588,20 +618,25 @@ fun ChannelsWidget(
         Column(Modifier.fillMaxSize()) {
             CardHeader("Витрина ТВ", "${channels.size} каналов", dotColor = Color(0xFF3DD68C))
             Spacer(Modifier.height(12.dp))
-            for (row in channels.chunked(3)) {
+            channels.chunked(3).forEachIndexed { rowIndex, row ->
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 ) {
-                    row.forEach { channel ->
+                    row.forEachIndexed { col, channel ->
                         val interaction = remember { MutableInteractionSource() }
                         val focused by interaction.collectIsFocusedAsState()
                         // Фокус должен читаться на любой теме: яркая голубая рамка 4 dp,
                         // свечение, белая подложка и лёгкое увеличение, как у плиток приложений.
                         val ring = Color(0xFF4FB2FF)
+                        val cellModifier = if (rowIndex == 0 && col == 0 && firstFocus != null) {
+                            Modifier.focusRequester(firstFocus)
+                        } else {
+                            Modifier
+                        }
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
+                            modifier = cellModifier
                                 .weight(1f)
                                 .fillMaxHeight()
                                 .padding(3.dp)
@@ -676,6 +711,7 @@ fun NewsWidget(
     entries: List<NewsItem>,
     updatedAt: Long,
     modifier: Modifier = Modifier,
+    firstFocus: androidx.compose.ui.focus.FocusRequester? = null,
     onOpen: (NewsItem) -> Unit,
 ) {
     MediaCard(modifier) {
@@ -696,8 +732,14 @@ fun NewsWidget(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(end = 6.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    items(entries.take(7)) { item ->
-                        NewsCard(item, onOpen)
+                    itemsIndexed(entries.take(7)) { index, item ->
+                        NewsCard(
+                            item = item,
+                            onOpen = onOpen,
+                            modifier = if (index == 0 && firstFocus != null) {
+                                Modifier.focusRequester(firstFocus)
+                            } else Modifier,
+                        )
                     }
                 }
             }
@@ -706,7 +748,11 @@ fun NewsWidget(
 }
 
 @Composable
-private fun NewsCard(item: NewsItem, onOpen: (NewsItem) -> Unit) {
+private fun NewsCard(
+    item: NewsItem,
+    onOpen: (NewsItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     val palette = LocalTvPalette.current
     val image = rememberThumb(context, "news-${item.url.hashCode()}", item.imageUrl)
@@ -717,7 +763,7 @@ private fun NewsCard(item: NewsItem, onOpen: (NewsItem) -> Unit) {
     val focused by interaction.collectIsFocusedAsState()
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .width(190.dp)
             .fillMaxHeight()
             .padding(2.dp)

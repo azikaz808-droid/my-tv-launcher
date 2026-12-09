@@ -11,8 +11,8 @@ android {
         applicationId = "ru.azik.mytvlauncher"
         minSdk = 23
         targetSdk = 34
-        versionCode = 79
-        versionName = "3.7"
+        versionCode = 80
+        versionName = "3.8"
     }
 
     signingConfigs {
