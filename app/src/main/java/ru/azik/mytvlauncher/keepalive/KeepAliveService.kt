@@ -91,10 +91,14 @@ class KeepAliveService : Service() {
                         )
                         Log.i(TAG, "a11y re-enabled (attempt $attempt)")
                     }
-                    startActivity(
-                        Intent(this@KeepAliveService, MainActivity::class.java)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                    )
+                    // 3.35: лаунчер поднимаем только один раз — иначе watchdog
+                    // каждые 5 с перекрывает браузер/приложения, открытые из новостей.
+                    if (attempt == 1) {
+                        startActivity(
+                            Intent(this@KeepAliveService, MainActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
                 }.onFailure { Log.w(TAG, "boot recovery $attempt failed: ${it.message}") }
                 if (attempt < 12) handler.postDelayed(this, 5_000)
             }

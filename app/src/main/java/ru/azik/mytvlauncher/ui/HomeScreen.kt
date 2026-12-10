@@ -1266,6 +1266,14 @@ private fun safeFloat(prefs: android.content.SharedPreferences, key: String, fal
  * в системную заглушку com.android.tv.frameworkpackagestubs, поэтому там статью
  * показываем во встроенной читалке ArticleActivity.
  */
+private val BROWSER_PACKAGES = listOf(
+    "com.phlox.tvwebbrowser.gecko", // TV Bro — основной браузер с 3.35
+    "com.internet.tvbrowser",       // старый сплит-браузер — резерв
+)
+
+private fun isPackageInstalled(context: android.content.Context, pkg: String): Boolean =
+    runCatching { context.packageManager.getPackageInfo(pkg, 0) }.isSuccess
+
 private fun openNewsArticle(context: android.content.Context, item: NewsItem) {
     val url = normalizeArticleUrl(item)
     android.util.Log.i("NewsWidget", "open ${item.source}: ${item.title}")
@@ -1284,11 +1292,9 @@ private fun openNewsArticle(context: android.content.Context, item: NewsItem) {
         }
         return
     }
-    val browserInstalled = runCatching {
-        context.packageManager.getPackageInfo("com.internet.tvbrowser", 0)
-    }.isSuccess
-    if (!browserInstalled) {
-        android.util.Log.i("NewsWidget", "com.internet.tvbrowser not installed — ArticleActivity")
+    val browserPkg = BROWSER_PACKAGES.firstOrNull { isPackageInstalled(context, it) }
+    if (browserPkg == null) {
+        android.util.Log.i("NewsWidget", "нет установленного браузера — ArticleActivity")
         openArticleActivity(context, url, item)
         return
     }
@@ -1298,7 +1304,7 @@ private fun openNewsArticle(context: android.content.Context, item: NewsItem) {
         return
     }
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-        .setPackage("com.internet.tvbrowser")
+        .setPackage(browserPkg)
         // CLEAR_TASK: иначе существующий singleTask-экземпляр браузера остаётся
         // на стартовой странице и игнорирует новый VIEW (баг 3.28).
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
