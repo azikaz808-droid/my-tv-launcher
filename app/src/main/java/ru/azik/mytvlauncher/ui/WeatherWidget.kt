@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -96,8 +97,6 @@ private val PALETTES = mapOf(
     ),
 )
 
-private val DaysHeight = 152.dp
-
 @Composable
 fun WeatherWidget(
     info: WeatherInfo?,
@@ -126,89 +125,95 @@ fun WeatherWidget(
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(horizontal = 18.dp, vertical = 14.dp)
+                .padding(horizontal = 18.dp, vertical = 12.dp)
         ) {
+            // Верх (город/описание) — минимальная высота.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("📍", fontSize = 16.sp)
+                Text("📍", fontSize = 15.sp)
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = "Смоленск",
                     color = onScene,
-                    fontSize = 19.sp,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
                     text = "${info?.symbol ?: "☁"} ${info?.description ?: "нет данных"}",
                     color = palette.textPrimary.copy(alpha = 0.86f),
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
                         .background(palette.glassTint.copy(alpha = 0.55f))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                        .padding(horizontal = 10.dp, vertical = 3.dp),
                 )
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
 
+            // Текущая температура.
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     text = if (info == null) "—" else "${info.temp}°",
                     color = onScene,
-                    fontSize = 74.sp,
+                    fontSize = 58.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.width(10.dp))
-                Column(Modifier.padding(bottom = 10.dp)) {
+                Column(Modifier.padding(bottom = 8.dp)) {
                     Text(
                         text = "ОЩУЩАЕТСЯ",
                         color = onScene.copy(alpha = 0.62f),
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                     )
                     Text(
                         text = if (info == null) "—" else "${info.feelsLike}°",
                         color = onScene,
-                        fontSize = 24.sp,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Medium,
                     )
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
 
-            // 3.29: метрики — компактной строкой сразу под температурой, чтобы не уезжали за край.
+            // Метрики — компактная строка фиксированной высоты 56dp.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(palette.glassTint.copy(alpha = 0.55f))
-                    .padding(vertical = 6.dp, horizontal = 4.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                    .height(54.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Metric("💧", "влажность", info?.let { "${it.humidity}%" } ?: "—")
-                Metric("💨", "ветер", info?.let { "${it.windSpeed} м/с" } ?: "—")
-                Metric("🧭", "давление", info?.let { "${it.pressureMmHg} мм" } ?: "—")
-                Metric("☂", "осадки", info?.days?.firstOrNull()?.let { "${it.precipProb}%" } ?: "—")
+                MetricPill("💧", "влажность", info?.let { "${it.humidity}%" } ?: "—", Modifier.weight(1f))
+                MetricPill("💨", "ветер", info?.let { "${it.windSpeed} м/с" } ?: "—", Modifier.weight(1f))
+                MetricPill("🧭", "давление", info?.let { "${it.pressureMmHg} мм" } ?: "—", Modifier.weight(1f))
+                MetricPill("☂", "осадки", info?.days?.firstOrNull()?.let { "${it.precipProb}%" } ?: "—", Modifier.weight(1f))
             }
 
+            Spacer(Modifier.height(6.dp))
+
+            // Прогноз занимает всё оставшееся пространство карточки.
             if (days.isNotEmpty()) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().height(DaysHeight),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     days.forEach { day ->
-                        DayColumn(day, highlight = day === days.first())
+                        DayColumn(day, highlight = day === days.first(), modifier = Modifier.weight(1f))
                     }
                 }
+            } else {
+                Spacer(Modifier.weight(1f))
             }
-
-            Spacer(Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun DayColumn(day: DayForecast, highlight: Boolean) {
+private fun DayColumn(day: DayForecast, highlight: Boolean, modifier: Modifier = Modifier) {
     val palette = LocalTvPalette.current
     val legend = if (highlight) palette.accentAlt else Color(0xFF0F1319).copy(alpha = 0.78f)
     // Цифры всегда тёмные с мягкой тенью: читаются и на голубом небе, и на светлых темах.
@@ -218,21 +223,20 @@ private fun DayColumn(day: DayForecast, highlight: Boolean) {
     )
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .width(74.dp)
-            .clip(RoundedCornerShape(20.dp))
+        verticalArrangement = Arrangement.SpaceEvenly,
+        modifier = modifier
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(18.dp))
             .background(if (highlight) palette.glassTop.copy(alpha = 0.22f) else Color.Transparent)
-            .padding(vertical = 12.dp),
+            .padding(vertical = 2.dp),
     ) {
         Text(
             text = if (highlight) "сегодня" else day.label,
             color = legend,
-            fontSize = 15.sp,
+            fontSize = 14.sp,
             fontWeight = if (highlight) FontWeight.SemiBold else FontWeight.Normal,
         )
-        Spacer(Modifier.height(6.dp))
         Text(text = day.symbol, fontSize = 38.sp)
-        Spacer(Modifier.height(6.dp))
         Text(
             text = "${day.tMax}°",
             style = digits.copy(fontSize = 28.sp, fontWeight = FontWeight.Bold),
@@ -245,16 +249,20 @@ private fun DayColumn(day: DayForecast, highlight: Boolean) {
 }
 
 @Composable
-private fun Metric(icon: String, label: String, value: String) {
+private fun MetricPill(icon: String, label: String, value: String, modifier: Modifier = Modifier) {
     val palette = LocalTvPalette.current
     val onScene = if (palette.isLight) palette.textPrimary else Color(0xFFF4F8FD)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(vertical = 2.dp, horizontal = 2.dp),
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.glassTint.copy(alpha = 0.5f)),
     ) {
-        Text(text = icon, fontSize = 16.sp)
+        Text(text = icon, fontSize = 13.sp)
         Text(text = value, color = onScene, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        Text(text = label, color = onScene.copy(alpha = 0.62f), fontSize = 10.sp)
+        Text(text = label, color = onScene.copy(alpha = 0.6f), fontSize = 9.sp)
     }
 }
 
