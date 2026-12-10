@@ -1292,10 +1292,18 @@ private fun openNewsArticle(context: android.content.Context, item: NewsItem) {
         openArticleActivity(context, url, item)
         return
     }
-    android.util.Log.i("NewsWidget", "browser url=$url pkg=com.internet.tvbrowser")
+    if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) {
+        android.util.Log.w("NewsWidget", "opening url=<$url> — не абсолютный URL, ArticleActivity")
+        openArticleActivity(context, url, item)
+        return
+    }
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
         .setPackage("com.internet.tvbrowser")
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // CLEAR_TASK: иначе существующий singleTask-экземпляр браузера остаётся
+        // на стартовой странице и игнорирует новый VIEW (баг 3.28).
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+    val target = intent.resolveActivity(context.packageManager)?.flattenToShortString()
+    android.util.Log.i("NewsWidget", "opening url=<$url> target=$target")
     runCatching { context.startActivity(intent) }
         .onFailure {
             android.util.Log.w("NewsWidget", "browser failed: ${it.message}; fallback ArticleActivity")
