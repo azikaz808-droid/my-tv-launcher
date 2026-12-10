@@ -22,6 +22,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Intent
+import android.speech.RecognizerIntent
 // AssistantActivity больше не поднимаем: кнопку пульта отдаём системному ассистенту.
 import ru.azik.mytvlauncher.MainActivity
 import ru.azik.mytvlauncher.data.YouTubeFeedScanner
@@ -336,10 +337,40 @@ class RemoteInputService : AccessibilityService() {
                 "KeyCode: ${event.keyCode} scan=${event.scanCode} device=${event.deviceId} repeat=${event.repeatCount}",
             )
             if (event.keyCode in VOICE_KEYS) {
-                Log.i(TAG_KEY, "voice key ${event.keyCode} → system assistant (pass through)")
+                // 3.31: на Android 11 наш SpeechRecognizer глухой, а системный Google по этой же
+                // кнопке слышит отлично — отдаём кнопку katniss. На Android 12+ открываем свой оверлей.
+                Log.i(TAG_KEY, "voice key ${event.keyCode} → intercept (sdk=${Build.VERSION.SDK_INT})")
+                if (Build.VERSION.SDK_INT <= 30) {
+                    // Tanix/Android 11: системный Google по этой кнопке слышит отлично (проверено
+                    // пользователем), а наш SpeechRecognizer — нет. Не съедаем событие.
+                    Log.i(TAG_KEY, "voice key ${event.keyCode}: Tanix → system assistant (pass through)")
+                } else {
+                    if (openVoiceOverlay()) return true
+                    Log.w(TAG_KEY, "voice key ${event.keyCode}: overlay failed, pass to system")
+                }
             }
         }
         return super.onKeyEvent(event)
+    }
+
+
+    /**
+     * Android 11: отдаём голосовую кнопку системному ассистенту (katniss) — он слышит микрофон пульта.
+     * Явный пакет, чтобы интент не поймал наш же AssistantActivity.
+     */
+    /** Android 12+: открываем наш оверлей — там распознавание получает микрофон нормально. */
+    private fun openVoiceOverlay(): Boolean = try {
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.EXTRA_VOICE_ASSIST, true)
+                .putExtra(MainActivity.EXTRA_VOICE_SOURCE, MainActivity.SOURCE_REMOTE_BUTTON),
+        )
+        Log.i(TAG_KEY, "voice overlay opened")
+        true
+    } catch (e: Exception) {
+        Log.w(TAG_KEY, "voice overlay failed: ${e.message}")
+        false
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -442,6 +473,7 @@ class RemoteInputService : AccessibilityService() {
             "com.google.android.tungsten.setupwraith",
         )
         private const val TAG_KEY = "KeyCapture"
+        private const val ASSISTANT_PACKAGE = "com.google.android.katniss"
 
         /** Коды «голосовой» кнопки: SEARCH 84, ASSIST 219, VOICE_ASSIST 231, HEADSETHOOK 79. */
         private val VOICE_KEYS = setOf(

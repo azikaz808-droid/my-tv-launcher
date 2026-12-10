@@ -1,4 +1,4 @@
-﻿plugins {
+plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
@@ -11,8 +11,8 @@ android {
         applicationId = "ru.azik.mytvlauncher"
         minSdk = 23
         targetSdk = 34
-        versionCode = 92
-        versionName = "3.30"
+        versionCode = 95
+        versionName = "3.33"
     }
 
     signingConfigs {
@@ -64,12 +64,5 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+    // отказывается отдавать вход нашему приложению. Модель лежит в assets.
 }
-
-
-
-
-
-
-
-
