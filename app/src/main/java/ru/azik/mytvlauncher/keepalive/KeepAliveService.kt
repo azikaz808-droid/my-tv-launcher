@@ -16,6 +16,8 @@ import androidx.core.content.ContextCompat
 import ru.azik.mytvlauncher.BootReceiver
 import ru.azik.mytvlauncher.MainActivity
 import ru.azik.mytvlauncher.R
+import ru.azik.mytvlauncher.data.DeviceProfile
+import ru.azik.mytvlauncher.remote.RemoteInputService
 
 /**
  * Лёгкий foreground-сервис «Мой ТВ работает».
@@ -41,6 +43,8 @@ class KeepAliveService : Service() {
         }
         running = true
         Log.i(TAG, "started")
+        // 3.36: на Google TV роль HOME не назначается — раз в 45 с проверяем, не впереди ли launcherx.
+        if (DeviceProfile.isGoogleTv(this)) scheduleHomeWatchdog()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -74,23 +78,11 @@ class KeepAliveService : Service() {
         val tick = object : Runnable {
             override fun run() {
                 attempt++
+                val gtv = DeviceProfile.isGoogleTv(this@KeepAliveService)
+                val bootHold = gtv && attempt <= 30
                 runCatching {
-                    val cr = contentResolver
-                    val current = android.provider.Settings.Secure.getString(
-                        cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-                    ).orEmpty()
-                    val component = BootReceiver.A11Y_COMPONENT
-                    if (!current.contains(component)) {
-                        android.provider.Settings.Secure.putString(
-                            cr,
-                            android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-                            listOf(current, component).filter { it.isNotBlank() }.joinToString(":"),
-                        )
-                        android.provider.Settings.Secure.putInt(
-                            cr, android.provider.Settings.Secure.ACCESSIBILITY_ENABLED, 1,
-                        )
-                        Log.i(TAG, "a11y re-enabled (attempt $attempt)")
-                    }
+                    ensureAccessibilityEnabled()
+                    if (bootHold) RemoteInputService.instance?.reclaimHomeIfNeeded(includeSettings = true)
                     // 3.35: лаунчер поднимаем только один раз — иначе watchdog
                     // каждые 5 с перекрывает браузер/приложения, открытые из новостей.
                     if (attempt == 1) {
@@ -100,10 +92,57 @@ class KeepAliveService : Service() {
                         )
                     }
                 }.onFailure { Log.w(TAG, "boot recovery $attempt failed: ${it.message}") }
-                if (attempt < 12) handler.postDelayed(this, 5_000)
+                if (attempt < (if (gtv) 30 else 12)) handler.postDelayed(this, 5_000)
             }
         }
         handler.post(tick)
+    }
+
+    private var watchdogScheduled = false
+
+    /**
+     * 3.36: Google TV watchdog. Android 14 возвращает стоковый launcherx после Home/перезагрузки;
+     * раз в 45 с проверяем последнее окно через a11y-службу и мягко возвращаем наш экран
+     * (не чаще раза в 30 с — без спама поверх запущенных приложений).
+     */
+    private fun scheduleHomeWatchdog() {
+        if (watchdogScheduled) return
+        watchdogScheduled = true
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val tick = object : Runnable {
+            override fun run() {
+                runCatching {
+                    ensureAccessibilityEnabled()
+                    val restored = RemoteInputService.instance?.reclaimHomeIfNeeded(includeSettings = false) == true
+                    if (restored) Log.i(TAG, "home watchdog: launcher restored")
+                }.onFailure { Log.w(TAG, "home watchdog failed: ${it.message}") }
+                handler.postDelayed(this, 45_000)
+            }
+        }
+        handler.postDelayed(tick, 30_000)
+        Log.i(TAG, "Google TV home watchdog armed (45s)")
+    }
+
+    /** Идемпотентно включает службу доступности — нужен WRITE_SECURE_SETTINGS (выдаёт deploy). */
+    private fun ensureAccessibilityEnabled() {
+        runCatching {
+            val cr = contentResolver
+            val current = android.provider.Settings.Secure.getString(
+                cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            ).orEmpty()
+            val component = BootReceiver.A11Y_COMPONENT
+            if (!current.contains(component)) {
+                android.provider.Settings.Secure.putString(
+                    cr,
+                    android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                    listOf(current, component).filter { it.isNotBlank() }.joinToString(":"),
+                )
+                android.provider.Settings.Secure.putInt(
+                    cr, android.provider.Settings.Secure.ACCESSIBILITY_ENABLED, 1,
+                )
+                Log.i(TAG, "a11y re-enabled")
+            }
+        }
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {

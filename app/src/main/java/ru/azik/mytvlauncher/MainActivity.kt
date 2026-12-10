@@ -30,6 +30,8 @@ import ru.azik.mytvlauncher.web.RemoteServer
 class MainActivity : ComponentActivity() {
 
     private var server: RemoteServer? = null
+    private var contentStarted = false
+    private var pendingStart: (() -> Unit)? = null
 
     /**
      * Сигнал «нажата кнопка микрофона/поиска на пульте».
@@ -136,23 +138,36 @@ class MainActivity : ComponentActivity() {
             "http://$ip:${RemoteServer.DEFAULT_PORT}"
         }
 
-        setContent {
-            MyTvLauncherTheme {
-                HomeScreen(
-                    remoteUrl = remoteUrl,
-                    onOpenApp = { entry -> openApp(entry) },
-                    onLaunchIntent = { intent ->
-                        runCatching { startActivity(intent) }
-                            .onFailure { toast("Не удалось запустить") }
-                    },
-                    onToast = { message -> toast(message) },
-                    onOpenWifi = { openWifiSettings() },
-                    voiceTrigger = voiceTrigger,
-                    voiceFromRemote = voiceFromRemote,
-                voiceSettleMs = voiceSettleMs,
-                )
+        // Лёгкий чёрный экран-заглушка рисуется в первом кадре: окно получает фокус сразу,
+        // и тяжёлая инициализация HomeScreen (пакеты, кэши) не вызывает ANR при холодном старте.
+        setContentView(android.view.View(this).apply { setBackgroundColor(android.graphics.Color.BLACK) })
+        // ANR при холодном старте после загрузки Google TV: первый кадр Compose (сотни painterResource,
+        // ChannelsWidget/MediaCard) держал main >5 c, и окно не успевало обработать FocusEvent.
+        // Теперь заглушка рисуется сразу, а тяжёлая композиция стартует по фокусу окна (или через 1,5 с).
+        val startContent = {
+            if (!contentStarted) {
+                contentStarted = true
+            setContent {
+                MyTvLauncherTheme {
+                    HomeScreen(
+                        remoteUrl = remoteUrl,
+                        onOpenApp = { entry -> openApp(entry) },
+                        onLaunchIntent = { intent ->
+                            runCatching { startActivity(intent) }
+                                .onFailure { toast("Не удалось запустить") }
+                        },
+                        onToast = { message -> toast(message) },
+                        onOpenWifi = { openWifiSettings() },
+                        voiceTrigger = voiceTrigger,
+                        voiceFromRemote = voiceFromRemote,
+                    voiceSettleMs = voiceSettleMs,
+                    )
+                }
+            }
             }
         }
+        pendingStart = startContent
+        window.decorView.postDelayed({ pendingStart?.invoke() }, 1500)
     }
 
     /**
@@ -205,6 +220,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) pendingStart?.invoke()
         if (!hasFocus) return
         WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())

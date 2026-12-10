@@ -10,6 +10,7 @@ import android.graphics.Path
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Handler
+import ru.azik.mytvlauncher.data.DeviceProfile
 import android.os.SystemClock
 import android.os.Looper
 import android.util.DisplayMetrics
@@ -52,6 +53,9 @@ class RemoteInputService : AccessibilityService() {
     private var attached = false
     private var lastEventLogAt = 0L
     private var lastHomeStealAt = 0L
+    private var lastWindowPackage: String? = null
+    private var lastWindowAt = 0L
+    private var lastReclaimAt = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -377,8 +381,20 @@ class RemoteInputService : AccessibilityService() {
         val packageName = event?.packageName?.toString() ?: return
         // Стоковый лаунчер вылез на передний план (нажат Home/перезагрузка) — сразу возвращаем наш.
         // На китайских приставках перехват можно отключить тумблером в настройках.
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            lastWindowPackage = packageName
+            lastWindowAt = SystemClock.elapsedRealtime()
+        }
         if (packageName in STEAL_PACKAGES && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            if (aggressiveHomeEnabled()) bringLauncherToFront()
+            if (aggressiveHomeEnabled()) {
+                if (DeviceProfile.isGoogleTv(this)) {
+                    // 3.36: на Google TV launcherx всплывает с анимацией — возвращаем наш через 0.4 с,
+                    // чтобы стоковый экран не успевал «прочитаться» пользователем.
+                    main.postDelayed({ bringLauncherToFront() }, 400)
+                } else {
+                    bringLauncherToFront()
+                }
+            }
             return
         }
         if (packageName != YouTubeFeedScanner.PACKAGE) return
@@ -404,6 +420,22 @@ class RemoteInputService : AccessibilityService() {
     }
 
     /** Возвращает наш лаунчер на передний план; false — нечего/нельзя (cooldown, экран выключен, уже мы). */
+    /**
+     * 3.36: вызов из KeepAliveService (Google TV). Если впереди стоковый launcherx —
+     * мягко возвращаем наш экран, но не чаще раза в 30 секунд.
+     */
+    fun reclaimHomeIfNeeded(includeSettings: Boolean = false): Boolean {
+        if (!DeviceProfile.isGoogleTv(this)) return false
+        val pkg = lastWindowPackage ?: return false
+        val allowed = pkg in STEAL_PACKAGES || (includeSettings && pkg == "com.android.tv.settings")
+        if (!allowed) return false
+        if (SystemClock.elapsedRealtime() - lastWindowAt > 60_000) return false
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastReclaimAt < 30_000) return false
+        lastReclaimAt = now
+        return bringLauncherToFront()
+    }
+
     private fun bringLauncherToFront(): Boolean {
         val now = SystemClock.elapsedRealtime()
         if (now - lastHomeStealAt < 1_200) return false

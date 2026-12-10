@@ -93,16 +93,18 @@ import ru.azik.mytvlauncher.data.CryptoProvider
 import ru.azik.mytvlauncher.data.CryptoSnapshot
 import ru.azik.mytvlauncher.data.HomeRole
 import ru.azik.mytvlauncher.data.NetworkKind
+import ru.azik.mytvlauncher.data.MovieItem
 import ru.azik.mytvlauncher.data.MoviesProvider
 import ru.azik.mytvlauncher.data.NewsItem
 import ru.azik.mytvlauncher.data.NewsProvider
 import ru.azik.mytvlauncher.data.NetworkStatus
 import ru.azik.mytvlauncher.data.ShellActions
 import ru.azik.mytvlauncher.data.SmartTubeFeedProvider
-import ru.azik.mytvlauncher.data.SportsProvider
 import ru.azik.mytvlauncher.data.SportsSnapshot
+import ru.azik.mytvlauncher.data.SportsProvider
 import ru.azik.mytvlauncher.data.TilePrefs
 import ru.azik.mytvlauncher.data.YouTubeFeedScanner
+import ru.azik.mytvlauncher.data.TvListing
 import ru.azik.mytvlauncher.data.TvListingsProvider
 import ru.azik.mytvlauncher.data.WallpaperProvider
 import ru.azik.mytvlauncher.data.WeatherInfo
@@ -258,35 +260,52 @@ private fun HomeContent(
     val repository = remember { AppRepository(context) }
 
     var prefs by remember { mutableStateOf(readPrefs(context)) }
-    var allEntries by remember { mutableStateOf(repository.resolveAll()) }
+    var allEntries by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
+    LaunchedEffect(Unit) { allEntries = withContext(Dispatchers.IO) { repository.resolveAll() } }
     var hiddenKeys by remember { mutableStateOf(TilePrefs.loadHidden(context)) }
     var orderKeys by remember { mutableStateOf(TilePrefs.loadOrder(context)) }
     var extraKeys by remember { mutableStateOf(TilePrefs.loadExtra(context)) }
     var menuEntry by remember { mutableStateOf<AppEntry?>(null) }
     var movingEntry by remember { mutableStateOf<AppEntry?>(null) }
     val moveFocus = remember { FocusRequester() }
-    var wallpaper by remember { mutableStateOf(WallpaperProvider.loadRandom(context)) }
+    var wallpaper by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    LaunchedEffect(Unit) { wallpaper = withContext(Dispatchers.IO) { WallpaperProvider.loadRandom(context) } }
     var weather by remember { mutableStateOf(WeatherProvider.cached(context)) }
     var crypto by remember { mutableStateOf(CryptoProvider.cached(context)) }
     var network by remember { mutableStateOf(NetworkStatus.read(context)) }
-    var sports by remember { mutableStateOf(SportsProvider.cached(context)) }
+    var sports by remember { mutableStateOf<SportsSnapshot?>(null) }
+    LaunchedEffect(Unit) { sports = withContext(Dispatchers.IO) { SportsProvider.cached(context) } }
     // Личные рекомендации YouTube: кэш главного экрана NoDpiTube (см. SmartTubeFeedProvider).
     // Обложки подставляем из кэша yt_resolve сразу, синхронно — иначе до первого
     // сетевого резолва карточки успевают показаться «буквами».
-    var videos by remember {
-        mutableStateOf(YouTubeResolver.applyCached(context, SmartTubeFeedProvider.cached(context).videos))
+    var ytUpdated by remember { mutableStateOf(0L) }
+    var videos by remember { mutableStateOf<List<YtVideo>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        val cached = withContext(Dispatchers.IO) {
+            val base = SmartTubeFeedProvider.cached(context)
+            base.updatedAt to YouTubeResolver.applyCached(context, base.videos)
+        }
+        ytUpdated = cached.first
+        videos = cached.second
     }
-    var ytUpdated by remember { mutableStateOf(SmartTubeFeedProvider.cached(context).updatedAt) }
-    var movies by remember { mutableStateOf(MoviesProvider.cached(context, "new")) }
-    var topMovies by remember { mutableStateOf(MoviesProvider.cached(context, "top")) }
+    var movies by remember { mutableStateOf<List<MovieItem>>(emptyList()) }
+    LaunchedEffect(Unit) { movies = withContext(Dispatchers.IO) { MoviesProvider.cached(context, "new") } }
+    var topMovies by remember { mutableStateOf<List<MovieItem>>(emptyList()) }
+    LaunchedEffect(Unit) { topMovies = withContext(Dispatchers.IO) { MoviesProvider.cached(context, "top") } }
     // Нативные подборки Android TV (Watch Next): Seena и Alpac сами публикуют
     // постеры и готовые intent-ссылки в TvProvider.
-    var seenaTv by remember { mutableStateOf(TvListingsProvider.cached(context, "com.seena.app") ?: emptyList()) }
+    var seenaTv by remember { mutableStateOf<List<TvListing>>(emptyList()) }
+    LaunchedEffect(Unit) { seenaTv = withContext(Dispatchers.IO) { TvListingsProvider.cached(context, "com.seena.app") ?: emptyList() } }
     // Новости: кэш показываем сразу, сеть — в фоне (RSS, обновление раз в 30 минут).
-    val newsCache = remember { NewsProvider.cached(context) }
-    var news by remember { mutableStateOf(newsCache.items) }
-    var newsAt by remember { mutableStateOf(newsCache.fetchedAt) }
-    var alpacTv by remember { mutableStateOf(TvListingsProvider.cached(context, "cc.alcopa.tv") ?: emptyList()) }
+    var news by remember { mutableStateOf<List<NewsItem>>(emptyList()) }
+    var newsAt by remember { mutableStateOf(0L) }
+    LaunchedEffect(Unit) {
+        val cache = withContext(Dispatchers.IO) { NewsProvider.cached(context) }
+        news = cache.items
+        newsAt = cache.fetchedAt
+    }
+    var alpacTv by remember { mutableStateOf<List<TvListing>>(emptyList()) }
+    LaunchedEffect(Unit) { alpacTv = withContext(Dispatchers.IO) { TvListingsProvider.cached(context, "cc.alcopa.tv") ?: emptyList() } }
     var now by remember { mutableStateOf(Date()) }
     var showAllApps by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
