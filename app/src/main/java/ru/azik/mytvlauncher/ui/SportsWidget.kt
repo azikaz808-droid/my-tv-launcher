@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -107,11 +108,12 @@ fun SportsWidget(
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(2),
                     modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(bottom = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                     items(events.size) { index ->
-                        SportsEventCard(events[index], Modifier.fillMaxWidth().height(46.dp))
+                        SportsEventCard(events[index], Modifier.fillMaxWidth().height(54.dp))
                     }
                 }
             }
@@ -139,15 +141,15 @@ private fun SportsEventCard(event: SportEvent, modifier: Modifier = Modifier) {
             text = if (event.timeKnown) SportsProvider.timeText(event.startAt)
             else SportsProvider.dateText(event.startAt),
             color = accent,
-            fontSize = 13.sp,
+            fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.width(44.dp),
+            modifier = Modifier.width(50.dp),
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
             Text(
                 text = event.title,
                 color = palette.textPrimary,
-                fontSize = 12.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -157,7 +159,7 @@ private fun SportsEventCard(event: SportEvent, modifier: Modifier = Modifier) {
             Text(
                 text = event.score,
                 color = accent,
-                fontSize = 13.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
             )

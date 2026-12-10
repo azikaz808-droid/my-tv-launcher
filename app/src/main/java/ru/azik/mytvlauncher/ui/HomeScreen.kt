@@ -123,7 +123,7 @@ import java.util.Locale
 data class LauncherPrefs(
     val showClock: Boolean = true,
     /** Какие виджеты показывать (максимум 3), в порядке отображения. */
-    val widgets: List<String> = listOf("news", "weather", "sport"),
+    val widgets: List<String> = listOf("channels", "weather", "youtube"),
     val widgetOpacity: Float = 1f,
     /** Прозрачность подложек плиток приложений (иконки и текст остаются чёткими). */
     val iconOpacity: Float = 1f,
@@ -442,14 +442,29 @@ private fun HomeContent(
             delay(20_000)
         }
     }
-    // Погода, крипта и спорт: первая загрузка + каждые 10 минут (сеть — только в IO)
+    // Погода: сразу — она нужна шапке, затем каждые 10 минут.
     LaunchedEffect(Unit) {
-        suspend fun refresh() {
+        if (WeatherProvider.isStale(weather)) {
+            withContext(Dispatchers.IO) { WeatherProvider.fetch(context) }?.let { weather = it }
+        }
+        while (true) {
+            delay(10 * 60_000)
             if (WeatherProvider.isStale(weather)) {
                 withContext(Dispatchers.IO) { WeatherProvider.fetch(context) }?.let { weather = it }
             }
-            withContext(Dispatchers.IO) { CryptoProvider.fetch(context) }?.let { crypto = it }
-            withContext(Dispatchers.IO) { SportsProvider.fetch(context) }?.let { sports = it }
+        }
+    }
+    // Крипта и спорт: стартуют через 4 с, чтобы старт не грузил процессор пятью сетями сразу.
+    LaunchedEffect(prefs.widgets) {
+        if (!prefs.has("crypto") && !prefs.has("sport")) return@LaunchedEffect
+        delay(4_000)
+        suspend fun refresh() {
+            if (prefs.has("crypto")) {
+                withContext(Dispatchers.IO) { CryptoProvider.fetch(context) }?.let { crypto = it }
+            }
+            if (prefs.has("sport")) {
+                withContext(Dispatchers.IO) { SportsProvider.fetch(context) }?.let { sports = it }
+            }
         }
         refresh()
         while (true) {
@@ -461,6 +476,7 @@ private fun HomeContent(
     // Медиа-виджеты: YouTube RSS и постеры фильмов (кэш 10–60 минут)
     LaunchedEffect(prefs.widgets, prefs.ytChannel, prefs.tmdbToken) {
         if (prefs.has("youtube")) {
+            delay(2_000)
             // 1) мгновенно — наш кэш (показан из remember), 2) свежая личная лента из
             // кэша главного экрана NoDpiTube, 3) RSS как запасной вариант, если кэша нет.
             withContext(Dispatchers.IO) { SmartTubeFeedProvider.load(context) }
@@ -479,6 +495,7 @@ private fun HomeContent(
             videos = enrichThumbs(context, videos)
         }
         if (prefs.has("movies_seena") || prefs.has("movies_alpac")) {
+            delay(5_000)
             suspend fun refreshMovies() {
                 withContext(Dispatchers.IO) { MoviesProvider.fetch(context, prefs.tmdbToken, "new") }
                     ?.let { movies = it }
@@ -517,6 +534,7 @@ private fun HomeContent(
             news = it.items
             newsAt = it.fetchedAt
         }
+        delay(6_000)
         while (true) {
             withContext(Dispatchers.IO) { NewsProvider.load(context, prefs.newsSources) }.let { snap ->
                 if (snap.items.isNotEmpty()) {
@@ -682,14 +700,17 @@ private fun HomeContent(
                 // Стандартный фокус: стартуем на якоре карусели, дальше Android сам
                 // переключает виджеты (влево/вправо) и спускает фокус в карточки (вниз).
                 LaunchedEffect(ids) {
+                    android.util.Log.d("Carousel", "ids=" + ids)
                     delay(600)
-                    repeat(40) { i ->
-                        try {
-                            val fr = anchors.getOrPut(ids.first()) { FocusRequester() }
-                            fr.requestFocus()
-                        } catch (_: Exception) {
+                    // Стартовый фокус — ровно один раз. Раньше requestFocus повторялся
+                    // 40 раз и каждые 0.5 с возвращал фокус на первый виджет: ручное
+                    // переключение «отскакивало» назад.
+                    repeat(20) {
+                        if (carouselHasFocus) return@LaunchedEffect
+                        runCatching {
+                            anchors.getOrPut(ids.first()) { FocusRequester() }.requestFocus()
                         }
-                        delay(500)
+                        delay(300)
                     }
                 }
 
@@ -1312,12 +1333,10 @@ private fun readPrefs(context: android.content.Context): LauncherPrefs {
     val widgetsRaw = prefs.getString("widgets", null)
     var widgets = when {
         widgetsRaw != null -> widgetsRaw.split('|').filter { it.isNotBlank() }.take(MAX_WIDGETS)
-        // обратная совместимость с 2.6.4 и раньше
-        else -> buildList {
-            if (prefs.getBoolean("show_weather", true)) add("weather")
-            if (prefs.getBoolean("show_crypto", true)) add("crypto")
-            if (prefs.getBoolean("show_sport", true)) add("sport")
-        }
+        // 3.26: первый запуск без настроек — только Витрина, Погода и YouTube.
+        // Старые флаги show_weather/show_crypto оставлены для совместимости, но новый
+        // дефолт важнее: иначе на чистой приставке включались три «старых» виджета.
+        else -> listOf("channels", "weather", "youtube")
     }
     // Один раз мигрируем существующий список: виджет «Новости» включён по умолчанию.
     if (widgetsRaw != null && widgets.none { it == "news" } && !prefs.getBoolean("widgets_news_migrated", false)) {
