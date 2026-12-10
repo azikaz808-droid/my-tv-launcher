@@ -6,6 +6,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -78,6 +79,16 @@ fun VoiceOverlay(
                 .background(Color(0xCC060C18)),
             contentAlignment = Alignment.Center
         ) {
+            Text(
+                text = "✕",
+                color = Color(0xFF9FB0CC),
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Light,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 26.dp, end = 34.dp)
+                    .clickable { onCancel() }
+            )
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(modifier = Modifier.size(260.dp), contentAlignment = Alignment.Center) {
                     Canvas(Modifier.fillMaxSize()) {

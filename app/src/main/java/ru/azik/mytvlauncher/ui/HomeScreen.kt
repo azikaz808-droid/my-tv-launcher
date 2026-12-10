@@ -1263,22 +1263,35 @@ private fun openNewsArticle(context: android.content.Context, item: NewsItem) {
         }
         return
     }
+    val browserInstalled = runCatching {
+        context.packageManager.getPackageInfo("com.internet.tvbrowser", 0)
+    }.isSuccess
+    if (!browserInstalled) {
+        android.util.Log.i("NewsWidget", "com.internet.tvbrowser not installed — ArticleActivity")
+        openArticleActivity(context, url, item)
+        return
+    }
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
         .setPackage("com.internet.tvbrowser")
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { context.startActivity(intent) }
         .onFailure {
             android.util.Log.w("NewsWidget", "browser failed: ${it.message}; fallback ArticleActivity")
-            runCatching {
-                context.startActivity(
-                    Intent(context, ArticleActivity::class.java)
-                        .putExtra(ArticleActivity.EXTRA_URL, url)
-                        .putExtra(ArticleActivity.EXTRA_TITLE, item.title)
-                        .putExtra(ArticleActivity.EXTRA_SOURCE, item.source)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            }
+            openArticleActivity(context, url, item)
         }
+}
+
+/** Открывает статью во встроенной читалке (WebView) — универсальный fallback. */
+private fun openArticleActivity(context: android.content.Context, url: String, item: NewsItem) {
+    runCatching {
+        context.startActivity(
+            Intent(context, ArticleActivity::class.java)
+                .putExtra(ArticleActivity.EXTRA_URL, url)
+                .putExtra(ArticleActivity.EXTRA_TITLE, item.title)
+                .putExtra(ArticleActivity.EXTRA_SOURCE, item.source)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
 }
 
 /** Приводит ссылку к абсолютному виду. */

@@ -58,6 +58,10 @@ class VoiceSearchController(private val context: Context) {
     private var onFailedCb: ((String) -> Unit)? = null
     private var retryLeft = 1
 
+    /** Сторожевой таймер сессии: на Android 11 сервис может вообще не прислать ни результата, ни ошибки. */
+    private var sessionToken = 0
+    private var timeoutRunnable: Runnable? = null
+
     var isListening: Boolean = false
         private set
 
@@ -206,6 +210,32 @@ class VoiceSearchController(private val context: Context) {
         }, "mic-warmup").start()
     }
 
+    /**
+     * Жёсткий таймаут сессии: если за [TIMEOUT_MS] не пришло ни onResults, ни onError —
+     * гасим оверлей ошибкой «Время вышло», иначе на Android 11 он висит бесконечно.
+     */
+    private fun armTimeout() {
+        timeoutRunnable?.let { main.removeCallbacks(it) }
+        val token = ++sessionToken
+        val runnable = Runnable {
+            if (token != sessionToken) return@Runnable
+            Log.w(TAG, "hard timeout ${TIMEOUT_MS}ms: no results, no error")
+            runCatching { recognizer?.cancel() }
+            releaseHeldRecord("hard-timeout")
+            abandonAudioFocus()
+            isListening = false
+            onFailedCb?.invoke("Время вышло — попробуйте ещё раз")
+        }
+        timeoutRunnable = runnable
+        main.postDelayed(runnable, TIMEOUT_MS)
+    }
+
+    private fun cancelTimeout() {
+        timeoutRunnable?.let { main.removeCallbacks(it) }
+        timeoutRunnable = null
+        sessionToken++
+    }
+
     private fun listenNow() {
         val speech = recognizer ?: run {
             val created = createRecognizer()
@@ -220,6 +250,7 @@ class VoiceSearchController(private val context: Context) {
 
         requestAudioFocus()
         Log.i(TAG, "audioFocus granted=$hasAudioFocus mode=${audioManager?.mode}")
+        armTimeout()
 
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -453,6 +484,7 @@ class VoiceSearchController(private val context: Context) {
 
         override fun onError(error: Int) {
             isListening = false
+            Log.w(TAG, "onError code=$error (${describe(error)})")
             releaseHeldRecord("error:$error")
             val recoverable = error == SpeechRecognizer.ERROR_NO_MATCH ||
                 error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
@@ -464,12 +496,14 @@ class VoiceSearchController(private val context: Context) {
                 main.postDelayed({ runCatching { listen() } }, 350)
                 return
             }
+            cancelTimeout()
             abandonAudioFocus()
             onFailedCb?.invoke(describe(error))
         }
 
         override fun onResults(results: Bundle?) {
             isListening = false
+            cancelTimeout()
             releaseHeldRecord("results")
             val text = results
                 ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
@@ -490,6 +524,7 @@ class VoiceSearchController(private val context: Context) {
     }
 
     fun stop() {
+        cancelTimeout()
         releaseHeldRecord("stop")
         runCatching {
             recognizer?.stopListening()
@@ -510,6 +545,9 @@ class VoiceSearchController(private val context: Context) {
 
         /** Матрица маршрута входа (тег AudioDiag). В обычной сборке выключена. */
         const val DEBUG_ROUTE_DIAG = false
+
+        /** Жёсткий таймаут сессии распознавания (мс). */
+        const val TIMEOUT_MS = 9_000L
 
         /** Скрытый, но поддерживаемый Katniss параметр источника звука. */
         const val EXTRA_AUDIO_SOURCE = "android.speech.extra.AUDIO_SOURCE"

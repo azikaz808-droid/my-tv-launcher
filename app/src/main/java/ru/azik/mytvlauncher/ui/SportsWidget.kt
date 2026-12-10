@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.azik.mytvlauncher.data.SportEvent
@@ -151,15 +152,17 @@ private fun SportsEventCard(event: SportEvent, modifier: Modifier = Modifier) {
             Text(
                 text = event.title,
                 color = palette.textPrimary,
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = "${icon} ${event.league.ifBlank { "Спорт" }}",
                 color = palette.textSecondary,
-                fontSize = 9.sp,
+                fontSize = 8.sp,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         if (event.score != null) {
@@ -168,6 +171,7 @@ private fun SportsEventCard(event: SportEvent, modifier: Modifier = Modifier) {
                 color = accent,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
+                maxLines = 1,
             )
         }
     }
