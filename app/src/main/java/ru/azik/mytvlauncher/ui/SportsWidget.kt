@@ -128,11 +128,6 @@ private fun SportsEventCard(event: SportEvent, modifier: Modifier = Modifier) {
         SportKind.SKI -> palette.accentAlt
         SportKind.BIATHLON -> palette.up
     }
-    val icon = when (event.kind) {
-        SportKind.FOOTBALL -> "⚽"
-        SportKind.SKI -> "🎿"
-        SportKind.BIATHLON -> "🎯"
-    }
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
@@ -148,19 +143,12 @@ private fun SportsEventCard(event: SportEvent, modifier: Modifier = Modifier) {
             fontWeight = FontWeight.Bold,
             modifier = Modifier.width(44.dp),
         )
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
             Text(
                 text = event.title,
                 color = palette.textPrimary,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "${icon} ${event.league.ifBlank { "Спорт" }}",
-                color = palette.textSecondary,
-                fontSize = 8.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

@@ -1271,6 +1271,7 @@ private fun openNewsArticle(context: android.content.Context, item: NewsItem) {
         openArticleActivity(context, url, item)
         return
     }
+    android.util.Log.i("NewsWidget", "browser url=$url pkg=com.internet.tvbrowser")
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
         .setPackage("com.internet.tvbrowser")
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
