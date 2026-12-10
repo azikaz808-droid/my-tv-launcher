@@ -174,7 +174,22 @@ fun WeatherWidget(
                 }
             }
 
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
+
+            // 3.29: метрики — компактной строкой сразу под температурой, чтобы не уезжали за край.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.glassTint.copy(alpha = 0.55f))
+                    .padding(vertical = 6.dp, horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                Metric("💧", "влажность", info?.let { "${it.humidity}%" } ?: "—")
+                Metric("💨", "ветер", info?.let { "${it.windSpeed} м/с" } ?: "—")
+                Metric("🧭", "давление", info?.let { "${it.pressureMmHg} мм" } ?: "—")
+                Metric("☂", "осадки", info?.days?.firstOrNull()?.let { "${it.precipProb}%" } ?: "—")
+            }
 
             if (days.isNotEmpty()) {
                 Row(
@@ -188,20 +203,6 @@ fun WeatherWidget(
             }
 
             Spacer(Modifier.weight(1f))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(palette.glassTint.copy(alpha = 0.62f))
-                    .padding(horizontal = 2.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-            ) {
-                Metric("💧", "влажность", info?.let { "${it.humidity}%" } ?: "—")
-                Metric("💨", "ветер", info?.let { "${it.windSpeed} м/с" } ?: "—")
-                Metric("🧭", "давление", info?.let { "${it.pressureMmHg} мм" } ?: "—")
-                Metric("☂", "осадки", info?.days?.firstOrNull()?.let { "${it.precipProb}%" } ?: "—")
-            }
         }
     }
 }
@@ -249,11 +250,11 @@ private fun Metric(icon: String, label: String, value: String) {
     val onScene = if (palette.isLight) palette.textPrimary else Color(0xFFF4F8FD)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(vertical = 12.dp, horizontal = 2.dp),
+        modifier = Modifier.padding(vertical = 2.dp, horizontal = 2.dp),
     ) {
-        Text(text = icon, fontSize = 27.sp)
-        Text(text = value, color = onScene, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Text(text = label, color = onScene.copy(alpha = 0.62f), fontSize = 12.sp)
+        Text(text = icon, fontSize = 16.sp)
+        Text(text = value, color = onScene, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Text(text = label, color = onScene.copy(alpha = 0.62f), fontSize = 10.sp)
     }
 }
 
